@@ -3,7 +3,7 @@
 历史事故(wo4 2026-11-21): 旧版模型建的 nikiuser 表带 token VARCHAR NOT NULL
 且无列默认;重构后 token 变 property(落 cookie),INSERT 不再写该列,
 登录落库直接 IntegrityError,而全新库建表无此列、常规 mock/新库测试全绿。
-本文件按 wo4 真实旧表结构建库 → 跑 startup exec_list 迁移 → 真实 INSERT。
+本文件按 wo4 真实旧表结构建库 → 跑生产路径 migrate_schema() → 真实 INSERT。
 """
 
 import asyncio
@@ -14,8 +14,7 @@ from sqlalchemy import text, create_engine
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from gsuid_core.utils.database import base_models
-from gsuid_core.utils.database.startup import exec_list
-from gsuid_core.plugins.NIKIUID.NIKIUID.utils.database import NikiUser
+from gsuid_core.plugins.NIKIUID.NIKIUID.utils.database import NikiUser, migrate_schema
 
 # wo4 旧表结构(PRAGMA table_info 实录,去掉迁移后 ADD COLUMN 的 5 列)
 LEGACY_DDL = """
@@ -36,20 +35,9 @@ CREATE TABLE nikiuser (
 """
 
 
-async def _run_exec_list() -> None:
-    """复刻 gsuid_core startup.py:262 的逐条执行(失败吞掉不中断)。"""
-    async with base_models.async_maker() as session:  # type: ignore[misc]
-        for _t in exec_list:
-            try:
-                await session.execute(text(_t))
-                await session.commit()
-            except:  # noqa: E722
-                pass
-
-
 @pytest.fixture()
 def legacy_db(tmp_path: Path, monkeypatch) -> Path:
-    """旧结构 nikiuser 表 + 一行 legacy 数据,再跑一遍 exec_list 迁移。"""
+    """旧结构 nikiuser 表 + 一行 legacy 数据,再跑一遍 migrate_schema() 迁移。"""
     db = tmp_path / "legacy.db"
     sync_engine = create_engine(f"sqlite:///{db.as_posix()}")
     with sync_engine.begin() as conn:
@@ -70,7 +58,9 @@ def legacy_db(tmp_path: Path, monkeypatch) -> Path:
         "async_maker",
         async_sessionmaker(engine, expire_on_commit=False),
     )
-    asyncio.run(_run_exec_list())
+    applied = asyncio.run(migrate_schema())
+    # DROP COLUMN token 必须在生产迁移路径里真实成功
+    assert any("DROP COLUMN token" in s for s in applied)
     return db
 
 
