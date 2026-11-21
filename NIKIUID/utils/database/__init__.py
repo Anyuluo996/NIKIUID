@@ -40,7 +40,10 @@ exec_list.extend(
         # 旧 token 列的数据迁移到 cookie(语义复用)
         # 仅在 cookie 为空且 token 有值时复制,避免覆盖新数据
         "UPDATE nikiuser SET cookie = token WHERE cookie = '' AND token IS NOT NULL AND token != ''",
-        # 旧表 token 字段已废弃(token 现在是 property → cookie),保留列不删(SQLite 不支持 DROP COLUMN < 3.35)
+        # 旧表 token 列 NOT NULL 且无列默认,新模型(token 是 property → cookie)的
+        # INSERT 不再写该列,留着必炸 IntegrityError(wo4 旧库实爆 2026-11-21)。
+        # 生产 SQLite >= 3.35 支持 DROP COLUMN;新库无此列时报错被 startup 层吞掉
+        "ALTER TABLE nikiuser DROP COLUMN token",
     ]
 )
 
