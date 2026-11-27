@@ -14,8 +14,10 @@
 
 from __future__ import annotations
 
+import os
 import asyncio
 import hashlib
+import tempfile
 from typing import Any
 from pathlib import Path
 
@@ -32,6 +34,8 @@ _CONVERT_WORKERS = 8
 
 # 渲染链路缩略图边长(覆盖 150 CSS px @2x = 300px 设备像素)
 THUMB_MAX_SIDE = 320
+# 单件图标只用到 44 CSS px @2x = 88px, 160px 留足余量, 体积约为 320px 的 1/4
+THUMB_MAX_SIDE_CLOTHS = 160
 THUMB_QUALITY = 80
 
 # 内联前降采样阈值: 渲染视口最宽也就是 max_width 画布宽,
@@ -64,6 +68,33 @@ def webp_name(fname: str) -> str:
     return fname[:-4] + ".webp" if fname.endswith(".png") else fname + ".webp"
 
 
+def thumb_name(fname: str, max_side: int) -> str:
+    """PNG 文件名 → 渲染缩略图名(xxx.png → xxx_160.webp)。
+
+    边长写进文件名: 同一张原图可能按不同边长各缓存一份(网页 256 / 渲染 320),
+    不带尺寸后缀会互相覆盖, 且"更新即有效"的判断会误判为可复用。
+    """
+    stem = fname[:-4] if fname.endswith(".png") else fname
+    return f"{stem}_{max_side}.webp"
+
+
+def _atomic_save(im: Any, dst: Path, fmt: str, **kwargs: Any) -> None:
+    """先写同目录临时文件再 os.replace 原子改名。
+
+    多个用户同时请求会并发转同一张图, 直接写目标文件可能让别的协程
+    读到半截 WebP(渲染直接失败)。临时文件 + 原子替换可避免。
+    """
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(dst.parent), prefix=f"{dst.stem}.", suffix=".tmp")
+    os.close(fd)
+    tmp_path = Path(tmp)
+    try:
+        im.save(tmp_path, fmt, **kwargs)
+        os.replace(tmp_path, dst)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
 def convert_png_to_webp(
     src: Path,
     dst: Path,
@@ -83,8 +114,7 @@ def convert_png_to_webp(
             im = im.convert("RGBA")
             if max(im.size) > max_side:
                 im.thumbnail((max_side, max_side), Image.LANCZOS)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            im.save(dst, "WEBP", quality=quality, method=4)
+            _atomic_save(im, dst, "WEBP", quality=quality, method=4)
         return True
     except Exception as e:
         logger.warning(f"[image] WebP 转换失败 {src.name}: {e}")
@@ -97,6 +127,9 @@ async def bulk_convert_webp(
     dst_dir: Path,
     concurrency: int = _CONVERT_WORKERS,
     log: Any = logger,
+    max_side: int = WEBP_MAX_SIDE,
+    quality: int = WEBP_QUALITY,
+    name_fn: Any = webp_name,
 ) -> None:
     """并发批量转换(去重; 已存在且新鲜的秒回)。CPU 密集, 丢线程池执行。"""
     names = [n for n in dict.fromkeys(png_names) if n]
@@ -112,9 +145,50 @@ async def bulk_convert_webp(
         if not src.is_file():
             return
         async with sem:
-            ok = await loop.run_in_executor(None, convert_png_to_webp, src, dst_dir / webp_name(name))
+            ok = await loop.run_in_executor(
+                None,
+                convert_png_to_webp,
+                src,
+                dst_dir / name_fn(name),
+                max_side,
+                quality,
+            )
         if ok:
             done += 1
 
     await asyncio.gather(*(_one(n) for n in names))
-    log.info(f"[image] WebP 转换: {done}/{len(names)} ({src_dir.name})")
+    log.info(f"[image] WebP 转换: {done}/{len(names)} ({src_dir.name}, {max_side}px)")
+
+
+def prepare_inline_asset(src: Path, max_side: int = INLINE_MAX_SIDE) -> Path:
+    """过大的本地图片先降采样再内联(静态背景 2MB JPEG → ~0.5MB WebP)。
+
+    渲染视口宽度就是最终输出宽度, 元素再大也撑不破画布, 超大原图对
+    渲染没有额外价值; 降采样后体积降一个数量级, 解码也更快。
+    结果落盘缓存(按 路径+边长 命名), 跨进程复用。
+    """
+    try:
+        with Image.open(src) as im:
+            width, height = im.size
+    except Exception as e:
+        logger.warning(f"[image] 读取图片失败 {src.name}: {e}")
+        return src
+
+    if max(width, height) <= max_side:
+        return src
+
+    key = hashlib.md5(f"{src}|{max_side}".encode("utf-8")).hexdigest()[:12]
+    dst = RENDER_ASSET_CACHE_DIR / f"{src.stem}_{max_side}_{key}.webp"
+    if dst.is_file() and dst.stat().st_mtime >= src.stat().st_mtime:
+        return dst
+
+    try:
+        with Image.open(src) as im:
+            im = im.convert("RGBA")
+            im.thumbnail((max_side, max_side), Image.LANCZOS)
+            _atomic_save(im, dst, "WEBP", quality=INLINE_QUALITY, method=4)
+        logger.info(f"[image] 渲染降采样: {src.name} {width}x{height} → {max_side}px")
+        return dst
+    except Exception as e:
+        logger.warning(f"[image] 渲染降采样失败 {src.name}: {e}")
+        return src

@@ -200,6 +200,7 @@ async def _handle_gacha(bot: Bot, ev: Event, args_text: str) -> None:
         page=parsed.page,
         page_size=page_size,
         template_name=template_name,
+        cache_tag=f"w{max_width}",
     )
 
     if image_bytes:

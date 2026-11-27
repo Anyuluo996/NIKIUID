@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import io
 import re
+import time
 import base64
+import asyncio
 from typing import Any
 from pathlib import Path
 
@@ -22,6 +24,7 @@ from gsuid_core.logger import logger
 from gsuid_core.utils.html_render import render_html_to_bytes
 
 from .resource.RESOURCE_PATH import USER_DATA_PATH
+from .services.image_service import INLINE_MAX_SIDE, prepare_inline_asset
 
 # 渲染最大宽度(像素),影响清晰度。由配置 NikiRenderScale 控制,默认 800
 DEFAULT_MAX_WIDTH = 800.0
@@ -111,19 +114,33 @@ def _absolutize_img_src(html: str, extra_base: Path | None = None) -> str:
     return html
 
 
-def _inline_local_images(html: str) -> str:
+async def _inline_local_images(html: str, max_side: int = 0) -> str:
     """把被引用的本地图片内联成 base64 data URI。
 
     pytakumi 对 file:// 的读取不可靠,base64 data URI 最稳。
     同时处理 <img src="file:///..."> 与 CSS url("file:///...")。
+
+    max_side > 0 时, 超过该边长的原图先降采样(静态背景 2MB JPEG → ~0.5MB),
+    结果走落盘缓存, 不重复消耗 CPU; 降采样是 CPU 密集的, 丢线程池避免卡事件循环。
     """
     # 同时匹配 src="file:///..." 和 url("file:///...") 和 url(file:///...)
     pattern = re.compile(r'(?:src="file:///([^"]+)"|url\(\s*["\']?file:///([^"\')]+)["\']?\s*\))')
 
+    # 先把需要降采样的图在线程池里处理掉(PIL 解码/缩放是 CPU 密集的,
+    # 放事件循环里会卡住其他命令), 再做同步的 base64 替换
+    resolved: dict[str, Path] = {}
+    if max_side:
+        refs = {m.group(1) or m.group(2) for m in pattern.finditer(html)}
+        for ref in refs:
+            src = Path(ref)
+            if not src.exists():
+                continue
+            resolved[ref] = await asyncio.to_thread(prepare_inline_asset, src, max_side)
+
     def repl(m: re.Match[str]) -> str:
         # group(1) 是 src 形式,group(2) 是 url() 形式
         path_str = m.group(1) or m.group(2)
-        img_path = Path(path_str)
+        img_path = resolved.get(path_str) or Path(path_str)
         if not img_path.exists():
             return m.group(0)
         try:
@@ -177,16 +194,30 @@ async def render_html_to_image(
     Returns:
         PNG 图片字节,失败返回 None
     """
+    t0 = time.perf_counter()
+    marks: dict[str, float] = {}
+
+    def _mark(name: str) -> None:
+        nonlocal t0
+        now = time.perf_counter()
+        marks[name] = now - t0
+        t0 = now
+
     try:
         from PIL import Image
 
         # 1. 把相对图片路径转 file:// 绝对路径
         html = _absolutize_img_src(html_content, extra_base=user_data_dir)
+        _mark("absolutize")
         # 2. 把 file:// 图片内联成 base64(pytakumi 走 data URI 最稳);
         #    尾部垫底空白:pytakumi 自适应高度偶尔裁掉最后几像素(footer 半截)
         if "</body>" in html:
             html = html.replace("</body>", '<div style="height:28px"></div></body>', 1)
-        html = _inline_local_images(html)
+        # 超大原图(静态背景 2MB JPEG)先降采样再内联, 否则 HTML 体积失控
+        inline_max_side = max(INLINE_MAX_SIDE, int(max_width))
+        html = await _inline_local_images(html, max_side=inline_max_side)
+        _mark("inline")
+        html_size = len(html) / 1024 / 1024
 
         # 3. 超采样渲染:max_width 是设备像素(输出图宽),CSS 布局视口由
         #    core 按 max_width/(dpi/96) 折算 —— dpi=96*scale 即可让视口保持
@@ -200,6 +231,7 @@ async def render_html_to_image(
             dpi=96.0 * scale,
             root_max_width=render_width,
         )
+        _mark("pytakumi")
         if not image_bytes:
             logger.warning("[render] pytakumi 返回空 bytes")
             return None
@@ -211,10 +243,17 @@ async def render_html_to_image(
         target_w = int(max_width)
         target_h = int(hi_img.height * (target_w / hi_img.width))
         out_img = hi_img.resize((target_w, target_h), Image.LANCZOS)
+        _mark("resize")
 
         # 5. 输出 PNG(无损,保留清晰度)
+        #    不用 optimize=True: 它会反复试多种压缩策略, 单张要 1s 以上,
+        #    只换来约 5% 体积; compress_level=6 约 0.2s
         buf = io.BytesIO()
-        out_img.save(buf, format="PNG", optimize=True)
+        out_img.save(buf, format="PNG", compress_level=6)
+        _mark("save")
+
+        detail = " ".join("%s=%.2fs" % (k, v) for k, v in marks.items())
+        logger.info(f"[render] 耗时 {detail} html={html_size:.1f}MB 输出={len(buf.getvalue()) / 1024:.0f}KB")
         return buf.getvalue()
     except Exception as e:
         logger.exception(f"[render] pytakumi 渲染失败: {e}")

@@ -28,8 +28,14 @@ from ..utils.render_wardrobe_card import (
 )
 from ..utils.resource.RESOURCE_PATH import USER_DATA_PATH
 from ..utils.services.image_service import (
+    THUMB_QUALITY,
+    THUMB_MAX_SIDE,
     WEBP_SUITS_DIR,
+    THUMB_SUITS_DIR,
     WEBP_CLOTHS_DIR,
+    THUMB_CLOTHS_DIR,
+    THUMB_MAX_SIDE_CLOTHS,
+    thumb_name,
     png_name_of_url,
     bulk_convert_webp,
 )
@@ -86,6 +92,23 @@ async def niki_download_resources_cmd(bot: Bot, ev: Event):
         # 顺带预热 WebP 压缩缓存(抽卡页面用), 原图转一次即可
         bulk_convert_webp([png_name_of_url(u) for u in cloth_urls], CLOTHS_DIR, WEBP_CLOTHS_DIR),
         bulk_convert_webp([png_name_of_url(u) for u in suit_urls], SUITS_DIR, WEBP_SUITS_DIR),
+        # 预热渲染缩略图(卡片/详情截图内联用), 避免首次渲染现场转码
+        bulk_convert_webp(
+            [png_name_of_url(u) for u in cloth_urls],
+            CLOTHS_DIR,
+            THUMB_CLOTHS_DIR,
+            max_side=THUMB_MAX_SIDE_CLOTHS,
+            quality=THUMB_QUALITY,
+            name_fn=lambda n: thumb_name(n, THUMB_MAX_SIDE_CLOTHS),
+        ),
+        bulk_convert_webp(
+            [png_name_of_url(u) for u in suit_urls],
+            SUITS_DIR,
+            THUMB_SUITS_DIR,
+            max_side=THUMB_MAX_SIDE,
+            quality=THUMB_QUALITY,
+            name_fn=lambda n: thumb_name(n, THUMB_MAX_SIDE),
+        ),
     )
     elapsed = round(time.monotonic() - t0, 1)
     logger.info(f"[niki资源] 预热完成: {total} 张, 耗时 {elapsed}s")

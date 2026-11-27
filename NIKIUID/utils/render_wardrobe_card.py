@@ -5,15 +5,27 @@ clothDetails / evolutionCount 基础上构建, 模板层只管展示。
 """
 
 import json
+import hashlib
 from typing import Any
 from datetime import datetime
 
 from gsuid_core.logger import logger
 from gsuid_core.ai_core.trigger_bridge import ai_return
 
+from .cache import TimedCache
 from .models import PoolType, WardrobeFilterMode
 from .encoding import fix_encoding
 from .resource.RESOURCE_PATH import NIKI_TEMPLATES, USER_DATA_PATH
+from .services.image_service import (
+    THUMB_QUALITY,
+    THUMB_MAX_SIDE,
+    THUMB_SUITS_DIR,
+    THUMB_CLOTHS_DIR,
+    THUMB_MAX_SIDE_CLOTHS,
+    thumb_name,
+    png_name_of_url,
+    bulk_convert_webp,
+)
 from .services.blessing_service import download_blessing_icons  # 通用下载器
 
 # 单件图标与套装预览图缓存目录
@@ -112,7 +124,14 @@ def collect_render_resource_urls(state: dict) -> tuple[list[str], list[str]]:
 
 
 async def localize_images(clothes: list[dict]) -> None:
-    """把套装预览图与单件图标替换为本地路径(下载缓存, 缺失时保留远程 URL)。"""
+    """把套装预览图与单件图标替换为本地缩略图(下载原图 + 转 WebP 缩图)。
+
+    渲染端用到: 套装预览最多 150 CSS px(杂志名录焦点图), 单件图标 44 CSS px,
+    2x 超采样后分别需要 300px / 88px —— 统一转 320px(套装) / 160px(单件)
+    的 WebP 缩略图即可。原图单张最大 7.9MB, 全页直接内联原图会让 HTML
+    膨胀到 27MB, pytakumi 解码成为渲染第一瓶颈; 缩略图缺失时回退原图,
+    再缺失才保留远程 URL。
+    """
     cloth_urls: list[str] = []
     for suit in clothes:
         for cloth in suit.get("cloths", []) or []:
@@ -126,21 +145,42 @@ async def localize_images(clothes: list[dict]) -> None:
     if suit_urls:
         await download_blessing_icons(suit_urls, SUITS_DIR)
 
-    def _local(url: str, folder: Any) -> str:
+    # 生成渲染缩略图(并发转换; 已缓存且未过期则秒回)
+    await bulk_convert_webp(
+        [png_name_of_url(u) for u in cloth_urls],
+        CLOTHS_DIR,
+        THUMB_CLOTHS_DIR,
+        max_side=THUMB_MAX_SIDE_CLOTHS,
+        quality=THUMB_QUALITY,
+        name_fn=lambda n: thumb_name(n, THUMB_MAX_SIDE_CLOTHS),
+    )
+    await bulk_convert_webp(
+        [png_name_of_url(u) for u in suit_urls],
+        SUITS_DIR,
+        THUMB_SUITS_DIR,
+        max_side=THUMB_MAX_SIDE,
+        quality=THUMB_QUALITY,
+        name_fn=lambda n: thumb_name(n, THUMB_MAX_SIDE),
+    )
+
+    def _local(url: str, folder: Any, thumb_folder: Any, max_side: int) -> str:
         if not url:
             return url
         filename = url.split("/")[-1]
         if not filename.endswith(".png"):
             filename += ".png"
+        thumb_path = thumb_folder / thumb_name(filename, max_side)
+        if thumb_path.is_file():
+            return _to_local_file_url(thumb_path)
         local_path = folder / filename
         if local_path.exists():
             return _to_local_file_url(local_path)
         return url
 
     for suit in clothes:
-        suit["imgUrl"] = _local(suit.get("imgUrl") or "", SUITS_DIR)
+        suit["imgUrl"] = _local(suit.get("imgUrl") or "", SUITS_DIR, THUMB_SUITS_DIR, THUMB_MAX_SIDE)
         for cloth in suit.get("cloths", []) or []:
-            cloth["image"] = _local(cloth.get("image") or "", CLOTHS_DIR)
+            cloth["image"] = _local(cloth.get("image") or "", CLOTHS_DIR, THUMB_CLOTHS_DIR, THUMB_MAX_SIDE_CLOTHS)
 
 
 def build_wardrobe_context(
@@ -372,6 +412,55 @@ def _ai_return_wardrobe(context: dict) -> None:
         logger.warning(f"[NIKIUID] ai_return 衣橱数据提取失败: {e}")
 
 
+# 渲染结果缓存: 同一份数据 + 同一组参数直接复用上次图片
+# (数据只在「刷新」时变, 同一页反复查看是最高频场景)
+_RENDER_CACHE = TimedCache(timeout=300, maxsize=16)
+
+
+def _render_cache_key(
+    context: dict,
+    template_name: str,
+    pool_type: PoolType | str,
+    filter_mode: WardrobeFilterMode,
+    page: int,
+    page_size: int | None,
+    extra: str = "",
+) -> str:
+    """按「本页数据内容 + 全局统计 + 渲染参数」算缓存键(数据变了自然换键)。
+
+    注意: 页头统计(套数/总抽数/已共鸣数)是按**全部**筛选结果算的, 不只当前页;
+    只拿本页套装做键的话, 「本页没变但别的页变了」(比如在第 2 页又抽了几抽)
+    会命中旧缓存, 页头数字就停留在旧值。统计字段必须一起进键。
+    """
+    payload = {
+        "tpl": template_name,
+        "pool": str(pool_type),
+        "filter": filter_mode,
+        "page": page,
+        "size": page_size,
+        "extra": extra,
+        "who": [
+            context.get("nickname"),
+            context.get("role_id"),
+            context.get("level"),
+            context.get("avatar_path"),
+        ],
+        "stats": [
+            context.get("owned_count"),
+            context.get("suit_count"),
+            context.get("total_draws"),
+            context.get("avg_draw"),
+            context.get("total_collected"),
+            context.get("total_evolutions"),
+            context.get("max_evolutions"),
+            context.get("total_pages"),
+        ],
+        "suits": context.get("clothes", []),
+    }
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.md5(raw.encode("utf-8")).hexdigest()
+
+
 async def render_wardrobe_card(
     data: dict,
     pool_type: PoolType | str = "limited_5",
@@ -382,6 +471,7 @@ async def render_wardrobe_card(
     template_name: str = "wardrobe.html",
     page: int = 1,
     page_size: int | None = None,
+    cache_tag: str = "",
 ) -> str | None:
     """渲染共鸣衣橱卡片
 
@@ -415,15 +505,25 @@ async def render_wardrobe_card(
         # 数据已拿到、图片未生成,给 AI 注入文字摘要(普通触发时静默)
         _ai_return_wardrobe(context)
 
+        # 同数据同参数直接复用上次图片(渲染是整套流程里最贵的一步)
+        cache_key = _render_cache_key(context, template_name, pool_type, filter_mode, page, page_size, cache_tag)
+        cached = _RENDER_CACHE.get(cache_key)
+        if cached is not None:
+            logger.info("[niki衣橱] 渲染缓存命中, 直接复用上次图片")
+            return cached
+
         if template_name != "wardrobe.html":
-            # 新模板: 单件图标本地化
+            # 新模板: 单件图标本地化(转缩略图)
             await localize_images(context["clothes"])
 
         template = NIKI_TEMPLATES.get_template(template_name)
         html_content = template.render(**context)
 
         if render_fn:
-            return await render_fn(html_content, pool_type, context.get("suit_count", 0))
+            image = await render_fn(html_content, pool_type, context.get("suit_count", 0))
+            if image:
+                _RENDER_CACHE.set(cache_key, image)
+            return image
 
         logger.warning("render_fn not provided, returning None")
         return None
