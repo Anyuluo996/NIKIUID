@@ -30,6 +30,22 @@ _BLESSING_PATTERN = r"^(?:祝福闪光|闪光|zhsg)\s*(\d*)$"
 _BLESSING_RE = re.compile(_BLESSING_PATTERN)
 
 
+def _parse_page(ev: Event) -> int:
+    """取页码(无参数为第 1 页)。
+
+    on_regex 触发时 core 用带 ^$ 锚点的 pattern 匹配「去前缀后的正文」, 捕获分组放进
+    ev.regex_group; 而 ev.text 是同一 pattern 切分**原文**的结果 —— 锚定 pattern 切不动
+    带前缀的原文("nk闪光3"), ev.text 恒等于原文, 再拿 _BLESSING_RE.match 必然失配,
+    页码就永远回落第 1 页。所以优先读 regex_group。
+    """
+    group = getattr(ev, "regex_group", None) or ()
+    digits = str(group[0]) if group and group[0] else ""
+    if not digits:
+        match = _BLESSING_RE.match((ev.text or "").strip() or (ev.raw_text or "").strip())
+        digits = match.group(1) if match else ""
+    return int(digits) if digits else 1
+
+
 @sv_niki_blessing.on_regex(
     _BLESSING_PATTERN,
     block=True,
@@ -44,8 +60,7 @@ _BLESSING_RE = re.compile(_BLESSING_PATTERN)
 )
 async def niki_blessing_cmd(bot: Bot, ev: Event):
     """祝福闪光 - 查看我的祝福闪光收集矩阵"""
-    match = _BLESSING_RE.match((ev.text or "").strip() or (ev.raw_text or "").strip())
-    page = int(match.group(1)) if (match and match.group(1)) else 1
+    page = _parse_page(ev)
 
     user = await require_user(bot, ev)
     if user is None:

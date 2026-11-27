@@ -4,10 +4,19 @@
 替代原来手写的 aiohttp + 同步 open() 下载循环。
 """
 
+from __future__ import annotations
+
+import asyncio
+from typing import Any
 from pathlib import Path
 
 from gsuid_core.logger import logger as _gscore_logger
 from gsuid_core.utils.download_resource.download_file import download
+
+from .utils import get_download_client
+
+# 同时在下载的套装图数量(单张平均 1MB、最大近 8MB, 并发太高会挤占带宽)
+_DOWNLOAD_CONCURRENCY = 8
 
 
 def _default_logger():
@@ -35,10 +44,10 @@ async def download_suit_images(
     """
     images_dir.mkdir(parents=True, exist_ok=True)
     name_to_path: dict[str, str] = {}
-    count = 0
+    pending: list[tuple[str, str, str]] = []  # (suit_id, url, local_name)
 
     for card in suit_card_list:
-        if count >= limit:
+        if len(pending) >= limit:
             break
         if not isinstance(card, dict):
             continue
@@ -62,20 +71,25 @@ async def download_suit_images(
             name_to_path[suit_id] = local_name
             continue
 
-        try:
-            retcode = await download(
-                preview_image,
-                images_dir,
-                local_name,
-                tag="[NIKI]",
-            )
-            if retcode == 200:
-                name_to_path[suit_id] = local_name
-                count += 1
-            else:
-                log.warning(f"套装 {suit_id} 下载失败: HTTP {retcode}")
-        except Exception as e:
-            log.warning(f"套装 {suit_id} 下载异常: {e}")
+        pending.append((suit_id, preview_image, local_name))
+
+    # 并发下载(串行的话 50 张大图要一张等一张, 首次刷新多等几十秒)
+    sem = asyncio.Semaphore(_DOWNLOAD_CONCURRENCY)
+    client = get_download_client()
+
+    async def _one(suit_id: Any, url: str, local_name: str) -> None:
+        async with sem:
+            try:
+                retcode = await download(url, images_dir, local_name, sess=client, tag="[NIKI]")
+            except Exception as e:
+                log.warning(f"套装 {suit_id} 下载异常: {e}")
+                return
+        if retcode == 200:
+            name_to_path[suit_id] = local_name
+        else:
+            log.warning(f"套装 {suit_id} 下载失败: HTTP {retcode}")
+
+    await asyncio.gather(*(_one(*item) for item in pending))
 
     log.info(f"[NIKI] 套装图片下载完成: {len(name_to_path)} 张")
     return name_to_path

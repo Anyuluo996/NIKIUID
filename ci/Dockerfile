@@ -13,12 +13,18 @@
 # 插件代码不进镜像:运行时把仓库根挂载到 /opt/gsuid_core/gsuid_core/plugins/NIKIUID
 # (与真实部署布局一致,conftest.py 的 sys.path 推导依赖这个层级)。
 
-FROM python:3.12-slim
+# 基础镜像可换: 验证 Core 支持的最低 Python 版本时用 CI_BASE_IMAGE=python:3.11-slim
+# (插件的 ruff target / requires-python 都写的是 3.11, 但默认 CI 只跑 3.12)
+ARG BASE_IMAGE=python:3.12-slim
+FROM ${BASE_IMAGE}
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG GSCORE_REPO=https://github.com/Genshin-bots/gsuid_core.git
 # 与本机开发环境锁同版本:上游升级后改这里并重建镜像
-ARG GSCORE_REF=f0fea6f9
+# (2026-11-28 对齐本机 gsuid_core HEAD e9060b4d / v0.12.3, 上游在 22d1fb35 之后
+#  改了 download()(换 httpx2)、渲染层(新增 takumi 字符/断行/斑马纹修正)、
+#  SV.on_* 新增 timeout/background 参数、热重载与启动迁移)
+ARG GSCORE_REF=e9060b4d
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
@@ -34,14 +40,18 @@ RUN git clone --quiet "$GSCORE_REPO" /opt/gsuid_core \
 
 RUN pip install --no-cache-dir -e /opt/gsuid_core
 
-# 插件开发/测试工具链(版本与 pyproject dev extras 对齐)
-# pytakumi 为渲染层可选依赖(linux 有轮子则装,没有不影响 lint/test/smoke)
+# 插件开发/测试工具链(版本与 pyproject 对齐; python-snappy 是插件运行时依赖)
 RUN pip install --no-cache-dir \
         "ruff>=0.15" \
         "pytest>=8.3" \
         "pytest-asyncio>=0.24" \
         "pycryptodome>=3.20" \
-    && pip install --no-cache-dir pytakumi \
+        "python-snappy>=0.6.1"
+
+# pytakumi 为渲染层可选依赖(linux 有轮子则装,没有不影响 lint/test/smoke)。
+# 单独一层: 以前写成 `A && B || echo`, shell 里是 (A && B) || echo ——
+# 工具链那一步(A)装失败也会被 echo 吞掉, 镜像带着残缺工具链照样构建成功
+RUN pip install --no-cache-dir pytakumi \
     || echo "[ci] pytakumi 不可用,跳过(渲染功能不在 CI 范围)"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

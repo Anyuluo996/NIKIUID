@@ -8,6 +8,9 @@
   模板里 font-family 写 "MiSans" 即可,无需 @font-face 注入
 - 本地图片引用需内联成 base64 data URI(见 `_inline_local_images`)
 - 布局用 flexbox(不支持 display: table / float)
+
+事件循环约束: 渲染期间进程只靠这一个循环服务所有用户, 所以凡是「同步 IO + CPU」的
+步骤(路径解析、读图 + base64、PIL 缩放、PNG 编码)一律丢线程池, 循环上只留字符串拼接。
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ import base64
 import asyncio
 from typing import Any
 from pathlib import Path
+from collections.abc import Iterable
 
 from gsuid_core.logger import logger
 from gsuid_core.utils.html_render import render_html_to_bytes
@@ -36,6 +40,14 @@ _IMG_SRC_RE_USER = re.compile(r'src="(users/[^"]+)"')
 # 匹配 CSS url("images/...") / url(images/...) 形式(背景图等)
 _CSS_URL_RE = re.compile(r'url\(\s*["\']?(images/[^"\')]+)["\']?\s*\)')
 _CSS_URL_RE_USER = re.compile(r'url\(\s*["\']?(users/[^"\')]+)["\']?\s*\)')
+
+_MIME_BY_EXT = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "gif": "image/gif",
+    "webp": "image/webp",
+}
 
 
 def _path_to_file_url(abs_path: Path) -> str:
@@ -114,6 +126,24 @@ def _absolutize_img_src(html: str, extra_base: Path | None = None) -> str:
     return html
 
 
+def _load_data_uris(paths: Iterable[Path]) -> dict[str, str]:
+    """读文件 + base64, 返回 {str(path): data URI}; 读不了的文件不出现在结果里。"""
+    out: dict[str, str] = {}
+    for img_path in paths:
+        key = str(img_path)
+        if key in out:
+            continue
+        try:
+            data = img_path.read_bytes()
+        except Exception as e:
+            logger.warning(f"内联图片失败 {img_path}: {e}")
+            continue
+        ext = img_path.suffix.lower().lstrip(".")
+        mime = _MIME_BY_EXT.get(ext, "image/png")
+        out[key] = f"data:{mime};base64,{base64.b64encode(data).decode()}"
+    return out
+
+
 async def _inline_local_images(html: str, max_side: int = 0) -> str:
     """把被引用的本地图片内联成 base64 data URI。
 
@@ -123,46 +153,51 @@ async def _inline_local_images(html: str, max_side: int = 0) -> str:
     max_side > 0 时, 超过该边长的原图先降采样(静态背景 2MB JPEG → ~0.5MB),
     结果走落盘缓存, 不重复消耗 CPU; 降采样是 CPU 密集的, 丢线程池避免卡事件循环。
     """
-    # 同时匹配 src="file:///..." 和 url("file:///...") 和 url(file:///...)
+    # 同时匹配 src="file:///..." 和 url("file:///...") 和 url(file://...)
     pattern = re.compile(r'(?:src="file:///([^"]+)"|url\(\s*["\']?file:///([^"\')]+)["\']?\s*\))')
 
-    # 先把需要降采样的图在线程池里处理掉(PIL 解码/缩放是 CPU 密集的,
-    # 放事件循环里会卡住其他命令), 再做同步的 base64 替换
+    refs = {m.group(1) or m.group(2) for m in pattern.finditer(html)}
+
+    # 需要降采样的图各自丢线程池并发处理(PIL 解码/缩放是 CPU 密集的)
     resolved: dict[str, Path] = {}
     if max_side:
-        refs = {m.group(1) or m.group(2) for m in pattern.finditer(html)}
-        for ref in refs:
-            src = Path(ref)
-            if not src.exists():
-                continue
-            resolved[ref] = await asyncio.to_thread(prepare_inline_asset, src, max_side)
+        candidates = [ref for ref in refs if Path(ref).exists()]
+        prepared = await asyncio.gather(
+            *(asyncio.to_thread(prepare_inline_asset, Path(ref), max_side) for ref in candidates)
+        )
+        resolved = dict(zip(candidates, prepared))
+
+    # 读文件 + base64 是同步 IO/CPU: 整批放进一个线程, 同一文件只读一次
+    # (模板里反复引用的星星/背景图标不再每出现一次就读一次)
+    targets = {ref: resolved.get(ref) or Path(ref) for ref in refs}
+    data_uris = await asyncio.to_thread(_load_data_uris, targets.values())
 
     def repl(m: re.Match[str]) -> str:
         # group(1) 是 src 形式,group(2) 是 url() 形式
         path_str = m.group(1) or m.group(2)
-        img_path = resolved.get(path_str) or Path(path_str)
-        if not img_path.exists():
+        data_uri = data_uris.get(str(targets.get(path_str)))
+        if data_uri is None:
             return m.group(0)
-        try:
-            data = img_path.read_bytes()
-            ext = img_path.suffix.lower().lstrip(".")
-            mime = {
-                "png": "image/png",
-                "jpg": "image/jpeg",
-                "jpeg": "image/jpeg",
-                "gif": "image/gif",
-                "webp": "image/webp",
-            }.get(ext, "image/png")
-            b64 = base64.b64encode(data).decode()
-            data_uri = f"data:{mime};base64,{b64}"
-            if m.group(1) is not None:
-                return f'src="{data_uri}"'
-            return f'url("{data_uri}")'
-        except Exception as e:
-            logger.warning(f"内联图片失败 {img_path}: {e}")
-            return m.group(0)
+        if m.group(1) is not None:
+            return f'src="{data_uri}"'
+        return f'url("{data_uri}")'
 
     return pattern.sub(repl, html)
+
+
+def _downscale_png(image_bytes: bytes, target_w: int) -> bytes:
+    """超采样图缩回显示尺寸并编码 PNG(纯 CPU, 在线程池里跑)。"""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(image_bytes)) as src:
+        hi_img = src.convert("RGBA")
+        target_h = int(hi_img.height * (target_w / hi_img.width))
+        out_img = hi_img.resize((target_w, target_h), Image.LANCZOS)
+    buf = io.BytesIO()
+    # 不用 optimize=True: 它会反复试多种压缩策略, 单张要 1s 以上,
+    # 只换来约 5% 体积; compress_level=6 约 0.2s
+    out_img.save(buf, format="PNG", compress_level=6)
+    return buf.getvalue()
 
 
 async def render_html_to_image(
@@ -204,10 +239,8 @@ async def render_html_to_image(
         t0 = now
 
     try:
-        from PIL import Image
-
-        # 1. 把相对图片路径转 file:// 绝对路径
-        html = _absolutize_img_src(html_content, extra_base=user_data_dir)
+        # 1. 把相对图片路径转 file:// 绝对路径(逐个 resolve/exists 是同步 IO, 丢线程池)
+        html = await asyncio.to_thread(_absolutize_img_src, html_content, user_data_dir)
         _mark("absolutize")
         # 2. 把 file:// 图片内联成 base64(pytakumi 走 data URI 最稳);
         #    尾部垫底空白:pytakumi 自适应高度偶尔裁掉最后几像素(footer 半截)
@@ -236,25 +269,15 @@ async def render_html_to_image(
             logger.warning("[render] pytakumi 返回空 bytes")
             return None
 
-        # 4. 用 PIL 高质量缩回显示尺寸(LANCZOS 抗锯齿)
-        hi_img = Image.open(io.BytesIO(image_bytes))
-        if hi_img.mode != "RGBA":
-            hi_img = hi_img.convert("RGBA")
-        target_w = int(max_width)
-        target_h = int(hi_img.height * (target_w / hi_img.width))
-        out_img = hi_img.resize((target_w, target_h), Image.LANCZOS)
-        _mark("resize")
-
-        # 5. 输出 PNG(无损,保留清晰度)
-        #    不用 optimize=True: 它会反复试多种压缩策略, 单张要 1s 以上,
-        #    只换来约 5% 体积; compress_level=6 约 0.2s
-        buf = io.BytesIO()
-        out_img.save(buf, format="PNG", compress_level=6)
-        _mark("save")
+        # 4+5. PIL 缩回显示尺寸(LANCZOS 抗锯齿)再编码 PNG。
+        #      大图这两步要 0.3~0.5s 纯 CPU, 以前同步跑在事件循环上,
+        #      期间整个 bot 的其它命令全部卡住
+        result = await asyncio.to_thread(_downscale_png, image_bytes, int(max_width))
+        _mark("resize+save")
 
         detail = " ".join("%s=%.2fs" % (k, v) for k, v in marks.items())
-        logger.info(f"[render] 耗时 {detail} html={html_size:.1f}MB 输出={len(buf.getvalue()) / 1024:.0f}KB")
-        return buf.getvalue()
+        logger.info(f"[render] 耗时 {detail} html={html_size:.1f}MB 输出={len(result) / 1024:.0f}KB")
+        return result
     except Exception as e:
         logger.exception(f"[render] pytakumi 渲染失败: {e}")
         return None

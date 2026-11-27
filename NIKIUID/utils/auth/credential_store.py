@@ -11,10 +11,13 @@
 from __future__ import annotations
 
 import os
+import time
 import base64
 from pathlib import Path
 
 from Crypto.Cipher import AES
+
+from gsuid_core.logger import logger
 
 _KEY_LEN = 32
 _NONCE_LEN = 12
@@ -28,18 +31,59 @@ def _key_path() -> Path:
     return MAIN_PATH / "credential.key"
 
 
+def _create_key_file(path: Path) -> None:
+    """用 O_EXCL 新建密钥文件: 已存在就抛 FileExistsError, 绝不覆盖。"""
+    data = base64.urlsafe_b64encode(os.urandom(_KEY_LEN))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # 0o600: 密钥文件只允许运行进程的主人读(Windows 会忽略该 mode)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+
+
+def _read_key(path: Path) -> bytes:
+    """读出 32 字节密钥; 读得到但内容不是合法密钥时抛 ValueError。"""
+    key = base64.urlsafe_b64decode(path.read_bytes().strip())
+    if len(key) != _KEY_LEN:
+        raise ValueError(f"credential.key 长度异常: {len(key)}")
+    return key
+
+
+def _regenerate_key(path: Path) -> bytes:
+    """密钥文件内容确实坏了: 挪走备份后重建(旧密文此后不可解, reveal 走"损坏"回退)。"""
+    backup = path.with_name(f"{path.name}.corrupt-{time.time_ns()}")
+    try:
+        os.replace(path, backup)
+    except OSError:
+        # 挪不动(只读目录等): 退回原地覆盖, 至少让新的登录能存得下来
+        backup = None
+    try:
+        _create_key_file(path)
+    except FileExistsError:
+        pass  # 另一个 core 实例刚重建好, 直接读它的
+    logger.warning(f"[NIKIUID] credential.key 内容无效, 已重建; 旧密文不可解, 用户需重新登录(备份: {backup})")
+    return _read_key(path)
+
+
 def _load_key() -> bytes:
     path = _key_path()
-    if path.is_file():
+    if not path.is_file():
+        # O_EXCL 创建: 两个 core 实例共用数据目录时同时首启, 只有一方建得出来,
+        # 另一方读到的是同一把密钥(各写各的会互相覆盖, 让对方加密的凭证全部失效)
         try:
-            key = base64.urlsafe_b64decode(path.read_bytes().strip())
-            if len(key) == _KEY_LEN:
-                return key
-        except Exception:
+            _create_key_file(path)
+        except FileExistsError:
             pass
-        # 密钥文件无效: 旧密文已不可解(reveal 走"损坏"回退), 直接重建
-    key = os.urandom(_KEY_LEN)
-    path.write_bytes(base64.urlsafe_b64encode(key))
+    try:
+        key = _read_key(path)
+    except OSError:
+        # 读不出来(占用/权限/磁盘抖动)绝不能当成"密钥损坏"去重建 ——
+        # 那等于把全部已存凭证换成乱码。让异常抛出去, 登录侧记日志后失败
+        raise
+    except ValueError:
+        key = _regenerate_key(path)
     return key
 
 

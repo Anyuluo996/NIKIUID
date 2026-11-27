@@ -58,7 +58,8 @@ async def niki_refresh_cmd(bot: Bot, ev: Event):
         return
 
     if result is None or not result.get("success"):
-        await send_niki_notify(bot, ev, RefreshMsg.FAILED)
+        # 把具体原因带给用户(接口异常 / token 失效 / 凭证落库失败), 而不是一律说 token 过期
+        await send_niki_notify(bot, ev, RefreshMsg.failed(result or {}))
         return
 
     nickname = result.get("nickname") or "未知"

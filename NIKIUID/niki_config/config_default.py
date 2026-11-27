@@ -18,7 +18,9 @@ from gsuid_core.utils.plugins_config.models import (
 CONFIG_DEFAULT: dict[str, GSC] = {
     "NikiLoginUrl": GsStrConfig(
         "登录页面URL",
-        "留空则用 Core 的 HOST/PORT 自动拼出登录页地址;填了就以你填的为准(需带 http(s)://)",
+        "用户在浏览器里打开的登录页地址,填了就以你填的为准(需带 http(s)://);"
+        "留空则用 Core 的 HOST/PORT 拼接,Core 监听在 0.0.0.0 时拼不出来,会拒绝生成登录链接"
+        "(不会去探测公网 IP),需在此填写,建议 https://你的域名",
         "",
     ),
     "NikiLoginTTL": GsIntConfig(

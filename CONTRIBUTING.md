@@ -62,8 +62,11 @@ class NikiUser(User, table=True):
 **规则:**
 - 用户表继承 `User`(不是 `BaseIDModel`),复用 `user_id`/`bot_id`/`cookie`/`status`
 - token 存在 `cookie` 字段(用 property 映射 `token` 名称)
-- 所有 DB 方法用 `@classmethod @with_session`,session 自动 commit
-- 新表要在 `exec_list` 加 `CREATE INDEX`
+- 所有 DB 方法用 `@classmethod @with_session`,session 自动 commit;异常会抛给调用方 ——
+  落库失败必须如实回报(不能说成"已保存"),见 `refresh_service.refresh_user_data` 的 `credential_saved`
+- 旧库迁移语句写进 `utils/database/__init__.py` 的 `NIKI_MIGRATIONS`(每条幂等),由
+  `@gss.on_bot_connect` 钩子调 `migrate_schema()` 重放。本 fork 的 trans_adapter 在插件加载**前**
+  就 drain 了 `exec_list`,插件自己 `exec_list.extend` 的语句永远赶不上那一班
 - 表要注册 `@site.register_admin`(WebConsole 可见)
 
 ### 1.3 命令注册
@@ -107,19 +110,23 @@ if not _SAFE_UID_RE.match(uid):
 
 ## 二、渲染规范
 
-### 2.1 htmlkit 卡片渲染
+### 2.1 pytakumi 卡片渲染
 
 ```python
 # ✅ 正确
 html = NIKI_TEMPLATES.get_template("stamina.html").render(**ctx)
-img = await render_html_to_image(html, max_width=760.0)
+img = await render_html_to_image(html, user_data_dir=user_dir, max_width=800.0)
 ```
 
 **规则:**
 - 模板用 `NIKI_TEMPLATES`(单一 Jinja Environment),不每次 `new Environment()`
-- 字体通过 `@font-face` base64 内联(复用 gsuid_core 的 `FONT_ORIGIN_PATH`),不随插件重复发布 ttf
-- 模板里禁止用 emoji(`✅⚡` 等在 htmlkit 下显示为乱码/码点数字)
+- 字体不用自己内联:gsuid_core 启动时已给 pytakumi 注册 MiSans,模板写 `font-family: "MiSans"` 即可
+- 符号字形要先探针验证再用:2026-11-27 实测 `★ ☆ ✓ ◆` 可渲染,**`◐ ✦` 是豆腐块 □**
+  (`tests/test_deep_audit.py` 有一份豆腐块黑名单守卫)。emoji 能渲染(彩色),但风格与卡片不统一,仍不建议
 - 背景图用 CSS `url("images/bg/xxx.jpg")`,`render_image.py` 会自动转 base64
+- **事件循环上禁止同步重活**:PIL 缩放/编码、读图 + base64、批量 `resolve()/exists()` 一律
+  `asyncio.to_thread`(见 `render_image.py`)。进程只有一个事件循环服务所有用户,
+  同步跑 0.4s 等于让整个 bot 卡住 0.4s
 
 ### 2.2 PIL 帮助图片
 
@@ -202,8 +209,22 @@ bash ci/run.sh --smoke    # 全模块导入检查(路由/SV 注册副作用)
 - 代码用 `docker cp` 注入一次性容器,**不用 bind mount**(Windows 上
   Docker Desktop 未对盘符授权文件共享时 `-v` 会静默卡死)
 - 无代理环境构建:`CI_PROXY= bash ci/run.sh`
+- 验证最低 Python 版本(core 支持 3.11,默认镜像只有 3.12):
+  `CI_IMAGE=nikiuid-ci:py311 CI_BASE_IMAGE=python:3.11-slim bash ci/run.sh --build`,
+  之后跑各 tier 时带上 `CI_IMAGE=nikiuid-ci:py311`
+- daemon 里配的 registry-mirror 不稳时,基础镜像可以不经加速器直接取官方源:经代理向
+  `registry-1.docker.io` 按 401 里的 `WWW-Authenticate` 到 `auth.docker.io` 换 token →
+  拉 index/manifest → 逐层下载并核对 digest → 组装成 `docker load` 归档(层保持 gzip
+  原样即可,按魔数识别)。构建期的 apt / GitHub / PyPI 仍走 `CI_PROXY`
 - smoke 层补齐 pytest 覆盖不到的导入副作用(`ci/smoke_imports.py`):
   FastAPI 路由注册、SV 监听注册、gss 钩子挂载
+- 镜像里的 `GSCORE_REF` 必须跟本机 gsuid_core HEAD 对齐(Dockerfile 注释有写):
+  宿主的 `trigger.py` / `sv.py` / `handler.py` 改动会直接改变命令匹配语义,
+  CI 测旧版宿主 = 测不到生产会踩的坑(2026-11-27 时 pin 落后了 58 个提交;
+  2026-11-28 对齐到 e9060b4d / v0.12.3)
+- 镜像源不可用时,可按下面的思路在旧镜像的一次性容器里等价验证 Dockerfile 改动:
+  `git -C /opt/gsuid_core fetch && checkout <新 ref>` → `pip install -e /opt/gsuid_core` →
+  `pip install python-snappy` → `docker cp` 注入代码 → 跑 lint/test/smoke
 
 ---
 
@@ -283,4 +304,9 @@ NIKIUID/
 | 系统没装中文字体 | 渲染方块 | `@font-face` 内联 MiSans |
 | `BaseIDModel` 无 `insert_data` | `AttributeError` | 用 `@with_session` + `session.add()` |
 | `download_suit_images(logger=)` | `unexpected keyword argument` | 检查参数名是否匹配 |
+| 辅助函数插在 `@sv.on_regex(...)` 装饰器和 `async def` 之间 | 装饰器装到了辅助函数上,真处理器没注册 | 装饰器必须紧贴处理器;`test_every_registered_trigger_points_at_a_real_handler` 守卫 |
+| `on_regex` 处理器里拿 `ev.text` 重新 match 带锚点的 pattern | 永远失配(页码参数失效) | 读 `ev.regex_group`(core 对去前缀正文匹配的分组) |
+| 页头统计用 `totalDrawNum + collectedCount` | 均耗恒虚高 1.0 | `totalDrawNum` 已含每件 +1,直接求和 |
+| 接口部分失败时返回空结构 | 刷新"成功"但空数据覆盖旧缓存 | 整体失败返回 `None`,调用方按失败处理 |
+| `aiohttp.ClientSession` / `httpx.AsyncClient` 每次新建 | 每次重新握手;core `download()` 还会泄漏客户端 | 用 `utils.get_api_session()` / `get_download_client()` |
 | GitHub 在中国不可访问 | 图片加载失败 | 日历用 CNB 分发 |

@@ -243,7 +243,7 @@ async def sms_login(phone: str, code: str, device_id: str | None = None) -> dict
             return None
 
         login_result = json.loads(aes_decrypt(encrypted_data, PASSPORT_AES_KEY))
-        logger.info(f"[SMS Login] Success! nid={login_result.get('nid')}")
+        logger.info(f"[SMS Login] Success! nid={str(login_result.get('nid', ''))[:8]}***")
 
         return {
             "token": login_result.get("token", ""),
@@ -353,7 +353,8 @@ async def passport_login(account: str, password: str) -> dict | None:
 
         login_data = json.loads(aes_decrypt(encrypted_data, PASSPORT_AES_KEY))
         logger.info(
-            f"[Passport] Login success! token={_mask_text(login_data.get('token', ''))}, nid={login_data.get('nid')}"
+            f"[Passport] Login success! token={_mask_text(login_data.get('token', ''))}, "
+            f"nid={str(login_data.get('nid', ''))[:8]}***"
         )
 
         return {

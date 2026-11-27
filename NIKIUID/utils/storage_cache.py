@@ -110,10 +110,16 @@ async def load_cached_data(
         row = await NikiJournalData.get_by_openid(platform_user_id)
         if row is None:
             return None
-        return json.loads(row.data) if row.data else None
+        data = json.loads(row.data) if row.data else None
     except Exception as e:
         lg.error(f"加载缓存数据失败: {e}")
         return None
+
+    # 旧缓存的 login_info 里存过 access token 明文(现已不再写入), 读出时摘掉,
+    # 不让它跟着缓存流进任何下游(页面 payload / 日志 / 调试输出)
+    if isinstance(data, dict) and isinstance(data.get("login_info"), dict):
+        data["login_info"].pop("token", None)
+    return data
 
 
 async def save_cached_data(

@@ -22,6 +22,8 @@ from gsuid_core.models import Event
 from gsuid_core.segment import MessageSegment
 from gsuid_core.ai_core.trigger_bridge import ai_return
 
+from ..utils.cache import TimedCache
+from ..utils.utils import get_api_session
 from ..utils.resource.RESOURCE_PATH import USER_DATA_PATH
 
 sv_niki_calendar = SV("niki日历")
@@ -35,17 +37,24 @@ MANIFEST_URL = f"{RAW_BASE}/manifest.json"
 # 本地缓存目录
 CACHE_DIR = USER_DATA_PATH / "calendar"
 
+# manifest 进程内缓存(每天最多变几次)
+_MANIFEST_CACHE = TimedCache(timeout=600, maxsize=4)
+
 
 async def _fetch_manifest() -> dict | None:
-    """拉取远程 manifest.json。"""
+    """拉取远程 manifest.json(进程内缓存 10 分钟, 不必每次 nk日历 都先打一趟网络)。"""
+    cached = _MANIFEST_CACHE.get("manifest")
+    if cached is not None:
+        return cached
     try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(MANIFEST_URL, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-                if resp.status != 200:
-                    logger.warning(f"[niki日历] manifest 拉取失败: HTTP {resp.status}")
-                    return None
-                text = await resp.text()
-                return json.loads(text)
+        async with get_api_session().get(MANIFEST_URL, timeout=aiohttp.ClientTimeout(total=15)) as resp:
+            if resp.status != 200:
+                logger.warning(f"[niki日历] manifest 拉取失败: HTTP {resp.status}")
+                return None
+            text = await resp.text()
+        manifest = json.loads(text)
+        _MANIFEST_CACHE.set("manifest", manifest)
+        return manifest
     except Exception as e:
         logger.warning(f"[niki日历] manifest 拉取异常: {e}")
         return None
@@ -59,12 +68,11 @@ async def _download_image(version: str, filename: str) -> bytes | None:
 
     url = f"{RAW_BASE}/images/{version}/{filename}"
     try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
-                if resp.status != 200:
-                    logger.warning(f"[niki日历] 图片下载失败 {filename}: HTTP {resp.status}")
-                    return None
-                data = await resp.read()
+        async with get_api_session().get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+            if resp.status != 200:
+                logger.warning(f"[niki日历] 图片下载失败 {filename}: HTTP {resp.status}")
+                return None
+            data = await resp.read()
 
         # 写入缓存
         local_path.parent.mkdir(parents=True, exist_ok=True)

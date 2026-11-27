@@ -9,9 +9,9 @@ from gsuid_core.ai_core.trigger_bridge import ai_return
 
 from .resource.RESOURCE_PATH import NIKI_TEMPLATES, USER_DATA_PATH
 from .services.blessing_service import (
+    bulk_download_icons,
     build_blessing_matrix,
     collect_blessing_icons,
-    download_blessing_icons,
 )
 
 # 每页套装数(33 套按 suit_level 降序分页)
@@ -68,8 +68,9 @@ def build_blessing_context(
     preview_urls = [s["previewImage"] for s in page_suits if s.get("previewImage")]
 
     async def _localize() -> dict[str, str]:
-        mapping = await download_blessing_icons(icon_urls, BLESSING_ASSETS_DIR)
-        mapping.update(await download_blessing_icons(preview_urls, BLESSING_ASSETS_DIR))
+        # 并发下载(串行的话一页 160+ 个球图标要一个等一个)
+        mapping = await bulk_download_icons(icon_urls, BLESSING_ASSETS_DIR)
+        mapping.update(await bulk_download_icons(preview_urls, BLESSING_ASSETS_DIR))
         return mapping
 
     return {

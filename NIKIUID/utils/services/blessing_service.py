@@ -23,6 +23,8 @@ from datetime import datetime
 from gsuid_core.logger import logger
 from gsuid_core.utils.download_resource.download_file import download
 
+from ..utils import get_download_client
+
 
 def _zh_text(node: Any) -> str:
     """多语言数组 -> zh-cn 文本。"""
@@ -196,27 +198,36 @@ def collect_blessing_icons(matrix: dict[str, Any]) -> list[str]:
 async def bulk_download_icons(
     icon_urls: list[str],
     icons_dir: Path,
-    chunk_size: int = 40,
+    chunk_size: int = 8,
     concurrency: int = 8,
     log: Any = logger,
-) -> None:
+) -> dict[str, str]:
     """分块并发批量下载(已存在的文件由 download_blessing_icons 秒回)。
 
     用于「下载资源」预热与抽卡页面生成前的素材预热:
-    上千张图串行要几分钟, 分块并发(默认 8 路)压到几十秒。
+    上千张图串行要几分钟, 并发(默认 8 路)压到几十秒。
+    chunk_size 个 URL 为一组串行下载, 组与组之间并发, 同时在跑的组不超过 concurrency 个
+    (之前没用上 concurrency: 组数有多少就并发多少, 上千张图会瞬间打出几十个并发请求)。
+
+    Returns:
+        {url: 本地文件名}(只含下载成功或本就存在的)
     """
     urls = [u for u in dict.fromkeys(icon_urls) if u]
     if not urls:
-        return
+        return {}
     chunks = [urls[i : i + chunk_size] for i in range(0, len(urls), chunk_size)]
+    sem = asyncio.Semaphore(concurrency)
+    url_to_name: dict[str, str] = {}
 
     async def _run(chunk: list[str]) -> None:
-        try:
-            await download_blessing_icons(chunk, icons_dir)
-        except Exception as e:
-            log.warning(f"[blessing] 分块下载失败({len(chunk)} 张): {e}")
+        async with sem:
+            try:
+                url_to_name.update(await download_blessing_icons(chunk, icons_dir))
+            except Exception as e:
+                log.warning(f"[blessing] 分块下载失败({len(chunk)} 张): {e}")
 
     await asyncio.gather(*(_run(c) for c in chunks))
+    return url_to_name
 
 
 async def download_blessing_icons(
@@ -232,6 +243,7 @@ async def download_blessing_icons(
     icons_dir.mkdir(parents=True, exist_ok=True)
     url_to_name: dict[str, str] = {}
     count = 0
+    client = get_download_client()
     for url in icon_urls:
         if limit and count >= limit:
             break
@@ -247,7 +259,7 @@ async def download_blessing_icons(
             url_to_name[url] = filename
             continue
         try:
-            retcode = await download(url, icons_dir, filename, tag="[NIKI][blessing]")
+            retcode = await download(url, icons_dir, filename, sess=client, tag="[NIKI][blessing]")
             if retcode == 200:
                 url_to_name[url] = filename
                 count += 1

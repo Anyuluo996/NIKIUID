@@ -408,7 +408,8 @@ def _compute_reso_stats(suit_list: list[dict], pool_stats: dict[str, dict]) -> d
             total_draw = int(s.get("totalDrawNum", 0) or 0)
             if total_draw > 0 or collected > 0:
                 stats[key][1] += 1
-            total_draws[key] += total_draw + collected
+            # totalDrawNum 已含每件 +1(见 render_wardrobe_card.build_wardrobe_context), 不再叠加件数
+            total_draws[key] += total_draw
             stats[key][2] += collected
         for key in keys:
             st, owned, pieces = stats[key]

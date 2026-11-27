@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import time
 import asyncio
 import secrets
 from typing import Any
@@ -24,11 +25,11 @@ from gsuid_core.segment import MessageSegment
 
 from ..utils.msgs import LoginMsg, send_niki_notify
 from ..utils.cache import TimedCache
-from ..utils.utils import get_public_ip
 from ..utils.database import NikiUser, NikiCredential
 from ..utils.auth.crypto import generate_device_id
 from ..utils.auth.passport import sms_login, send_sms_code, passport_login
 from ..niki_config.niki_config import NikiConfig
+from ..utils.auth.credential_store import mask_account
 from ..utils.services.refresh_service import refresh_user_data
 
 # cache 容量上限;实际等待时长由 NikiLoginTTL 决定
@@ -38,6 +39,86 @@ LOGIN_POLL_INTERVAL = 2.0
 
 # 后台刷新任务强引用集,防止 task 被 GC
 _BACKGROUND_REFRESH_TASKS: set[asyncio.Task] = set()
+
+# 网页登录接口的防滥用限制。任何人发「nk登录」都能拿到一个合法会话 token,
+# 所以接口本身必须有频控 —— 否则机器人所在 IP 会被拿去刷短信 / 撞密码和验证码,
+# 轻则被游戏方封 IP(所有人都登不了), 重则把别人账号试到锁定
+_SMS_MIN_INTERVAL_S = 60.0  # 同一会话两次发短信的最小间隔(与页面按钮冷却一致)
+_SMS_MAX_PER_SESSION = 5  # 同一会话最多发几条短信
+_SMS_MAX_PER_USER_HOUR = 10  # 同一聊天用户每小时最多几条(换会话也绕不过)
+_LOGIN_MAX_FAIL_PER_SESSION = 5  # 同一会话最多失败几次(验证码 / 密码)
+_LOGIN_MAX_FAIL_PER_USER_HOUR = 20  # 同一聊天用户每小时最多失败几次
+_QUOTA_WINDOW_S = 3600.0
+_QUOTA_TRACK_MAX_USERS = 4096  # 计数表上限, 超了先清掉已全部过期的用户
+
+# {user_id: [时间戳(monotonic), ...]}, 只记录最近一小时。
+# 验证码与密码分开计: 自动登录存的密码过期时只会耗密码配额, 不影响用户改走短信登录
+_sms_marks: dict[str, list[float]] = {}  # 发短信
+_sms_fail_marks: dict[str, list[float]] = {}  # 验证码登录失败
+_pwd_fail_marks: dict[str, list[float]] = {}  # 账号密码登录失败(网页 / 私聊直登 / 自动登录)
+
+
+def _recent(marks: dict[str, list[float]], user_id: str) -> list[float]:
+    now = time.monotonic()
+    recent = [t for t in marks.get(user_id, []) if now - t < _QUOTA_WINDOW_S]
+    if recent:
+        marks[user_id] = recent
+    else:
+        marks.pop(user_id, None)
+    return recent
+
+
+def _take_quota(marks: dict[str, list[float]], user_id: str, limit: int) -> bool:
+    """占用一个名额: 最近一小时已用满返回 False, 否则记一笔返回 True。"""
+    recent = _recent(marks, user_id)
+    if len(recent) >= limit:
+        return False
+    recent.append(time.monotonic())
+    marks[user_id] = recent
+    if len(marks) > _QUOTA_TRACK_MAX_USERS:
+        for key in [k for k in list(marks) if not _recent(marks, k)]:
+            marks.pop(key, None)
+    return True
+
+
+def _clear_login_quota() -> None:
+    """测试用: 清空频控计数。"""
+    _sms_marks.clear()
+    _sms_fail_marks.clear()
+    _pwd_fail_marks.clear()
+
+
+def _sms_block_reason(state: LoginState, mobile: str) -> str:
+    """发短信前的频控, 返回拦截原因(空串 = 放行, 放行即占用用户配额)。"""
+    now = time.monotonic()
+    if state.sms_mobile and state.sms_mobile != mobile:
+        return "一个登录会话只能验证一个手机号，请重新发送登录指令获取新链接"
+    if state.sms_last_at is not None and now - state.sms_last_at < _SMS_MIN_INTERVAL_S:
+        wait = int(_SMS_MIN_INTERVAL_S - (now - state.sms_last_at)) + 1
+        return f"发送过于频繁，请 {wait} 秒后再试"
+    if state.sms_count >= _SMS_MAX_PER_SESSION:
+        return "本会话短信发送次数已达上限，请重新发送登录指令获取新链接"
+    if not _take_quota(_sms_marks, state.user_id, _SMS_MAX_PER_USER_HOUR):
+        return "短信发送过于频繁，请稍后再试"
+    return ""
+
+
+def _login_block_reason(state: LoginState, mobile: str = "") -> str:
+    """提交登录前的频控(验证码 / 密码共用前两条), 返回拦截原因(空串 = 放行)。"""
+    if mobile and state.sms_mobile and mobile != state.sms_mobile:
+        return "手机号与本会话接收验证码的号码不一致"
+    if state.fail_count >= _LOGIN_MAX_FAIL_PER_SESSION:
+        return "尝试次数过多，请重新发送登录指令获取新链接"
+    marks = _sms_fail_marks if mobile else _pwd_fail_marks
+    if len(_recent(marks, state.user_id)) >= _LOGIN_MAX_FAIL_PER_USER_HOUR:
+        return "尝试次数过于频繁，请稍后再试"
+    return ""
+
+
+def _record_login_fail(state: LoginState, mobile: str = "") -> None:
+    """记一次登录失败: 会话内计数 + 用户级小时配额。"""
+    state.fail_count += 1
+    _take_quota(_sms_fail_marks if mobile else _pwd_fail_marks, state.user_id, _LOGIN_MAX_FAIL_PER_USER_HOUR)
 
 
 @dataclass
@@ -52,6 +133,13 @@ class LoginState:
     ok: bool = False
     msg: str = ""
     result: dict[str, Any] | None = None  # 刷新结果(success 时)
+    # 防滥用: 一个会话只服务一个手机号, 记下发短信与登录失败的次数
+    sms_mobile: str = ""
+    # None = 本会话还没发过。不能用 0.0 当哨兵: monotonic() 是开机以来的秒数,
+    # 刚开机的机器上前 60 秒内 now - 0 < 冷却间隔 恒成立, 所有短信都会被误拦
+    sms_last_at: float | None = None
+    sms_count: int = 0
+    fail_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -68,7 +156,7 @@ class LoginResult:
         return cls(ok=True, msg=msg)
 
 
-def _auth_token(user_id: str) -> str:
+def _auth_token(user_id: str, bot_id: str | None = None) -> str:
     """生成高熵随机 auth token,避免 user_id 可推导导致的会话劫持。
 
     用 user_id 作为 key 在 LOGIN_CACHE 里查是否已有进行中的会话(复用链接体验),
@@ -81,6 +169,7 @@ def _auth_token(user_id: str) -> str:
         if (
             state
             and getattr(state, "user_id", None) == user_id
+            and (bot_id is None or getattr(state, "bot_id", None) == bot_id)
             and getattr(state, "status", None) not in {"success", "failed"}
         ):
             return tok
@@ -91,22 +180,37 @@ async def _login_ttl_s() -> int:
     return int(NikiConfig.get_config("NikiLoginTTL").data)
 
 
+class LoginUrlUnavailable(Exception):
+    """推不出用户能打开的登录页地址: NikiLoginUrl 留空, 且 Core 监听在通配地址上。"""
+
+
+# Core 监听在这些地址上只说明「所有网卡都收」, 拼不出任何人能打开的链接(Core 默认 0.0.0.0)
+_WILDCARD_HOSTS = frozenset({"", "0.0.0.0", "::", "[::]"})
+
+
 async def _login_page_url() -> str:
     """推算对外可访问的登录页 URL。
 
-    优先用配置 NikiLoginUrl;留空则用 Core 的 HOST/PORT,localhost 自动探测公网 IP。
+    优先用配置 NikiLoginUrl; 留空则用 Core 的 HOST/PORT: 回环地址(本机调试)和填了具体
+    网卡地址的(局域网部署)照原样拼, HOST 是通配地址时抛 LoginUrlUnavailable。
+    这里以前会去 event.kurobbs.com / api.ipify.org / httpbin.org 探测公网 IP 再拼
+    http://<公网IP>:<端口>: 宿主机真实 IP 被发进聊天, 用户在明文 HTTP 下提交验证码和
+    密码, 而且走了反代或隧道的部署根本连不上这个地址。
     """
     url = NikiConfig.get_config("NikiLoginUrl").data.strip()
     if url:
-        return url if url.startswith("http") else f"https://{url}"
+        # 配了尾斜杠会拼出 //niki/i/... (路由 404), 统一去掉
+        url = url if url.startswith(("http://", "https://")) else f"https://{url}"
+        return url.rstrip("/")
 
-    host = core_config.get_config("HOST")
-    port = core_config.get_config("PORT")
+    host = str(core_config.get_config("HOST") or "").strip()
+    if host in _WILDCARD_HOSTS:
+        raise LoginUrlUnavailable
     if host in {"localhost", "127.0.0.1"}:
         host = "localhost"
-    else:
-        host = await get_public_ip(host)
-    return f"http://{host}:{port}"
+    elif ":" in host and not host.startswith("["):
+        host = f"[{host}]"  # IPv6 字面量在 URL 里必须带方括号
+    return f"http://{host}:{core_config.get_config('PORT')}"
 
 
 async def _send_login_link(bot: Bot, ev: Event, url: str) -> None:
@@ -162,8 +266,11 @@ async def auto_login_with_credential(ev: Event, cred: NikiCredential) -> tuple[b
 
 async def _issue_login_link(bot: Bot, ev: Event) -> None:
     """原有网页登录流程:发链接 → 后台等终态 → 通知结果。"""
-    auth_token = _auth_token(ev.user_id)
-    login_url = f"{await _login_page_url()}/niki/i/{auth_token}"
+    auth_token = _auth_token(ev.user_id, ev.bot_id)
+    try:
+        login_url = f"{await _login_page_url()}/niki/i/{auth_token}"
+    except LoginUrlUnavailable:
+        return await bot.send(f"[无限暖暖] {LoginMsg.login_url_missing()}", at_sender=bool(ev.group_id))
     await _send_login_link(bot, ev, login_url)
 
     # 已有进行中的登录:复用同一个链接,不另开 wait 循环
@@ -226,9 +333,17 @@ async def send_login_sms(auth_token: str, mobile: str) -> LoginResult:
     if not state:
         return LoginResult.fail(LoginMsg.session_expired())
 
+    reason = _sms_block_reason(state, mobile)
+    if reason:
+        return LoginResult.fail(reason)
+
     result = await send_sms_code(mobile, device_id=state.device_id)
+    # 无论成败都进冷却与计数: 上游失败也不能被拿来无限打接口
+    state.sms_last_at = time.monotonic()
+    state.sms_count += 1
     if result.get("success"):
-        # passport 可能回传新的 device_id,更新到 state
+        # 本会话此后只认这个手机号; passport 可能回传新的 device_id,更新到 state
+        state.sms_mobile = mobile
         new_device = result.get("device_id")
         if new_device:
             state.device_id = new_device
@@ -265,6 +380,13 @@ async def _refresh_login_state(auth_token: str, state: LoginState, token_info: d
         state.ok = True
         state.msg = LoginMsg.SMS_VERIFIED
         state.result = refresh_result
+    elif refresh_result is not None and not refresh_result.get("credential_saved", True):
+        # token 没落库 = 账号根本没绑上(旧库 schema 不兼容 / 写超时)。
+        # 不能按"登录成功但刷新失败"回报 —— 那正是 wo4 实爆时用户看到的误导文案
+        state.status = "failed"
+        state.ok = False
+        state.msg = refresh_result.get("refresh_status", "登录失败，请稍后重试")
+        state.result = None
     else:
         fail_msg = (refresh_result or {}).get("refresh_status", "登录凭证已保存，但数据刷新失败")
         state.status = "success"
@@ -292,8 +414,13 @@ async def perform_login(auth_token: str, mobile: str, code: str) -> LoginResult:
     if state.status == "refreshing" or state.ok:
         return LoginResult.success(msg=state.msg or LoginMsg.SMS_VERIFIED)
 
+    reason = _login_block_reason(state, mobile)
+    if reason:
+        return LoginResult.fail(reason)
+
     login_result = await sms_login(mobile, code, device_id=state.device_id)
     if not login_result:
+        _record_login_fail(state, mobile)
         state.status = "failed"
         state.ok = False
         state.msg = LoginMsg.SMS_LOGIN_FAILED
@@ -331,8 +458,13 @@ async def perform_login_password(auth_token: str, account: str, password: str, r
     if state.status == "refreshing" or state.ok:
         return LoginResult.success(msg=state.msg or LoginMsg.SMS_VERIFIED)
 
+    reason = _login_block_reason(state)
+    if reason:
+        return LoginResult.fail(reason)
+
     login_result = await passport_login(account, password)
     if not login_result:
+        _record_login_fail(state)
         state.status = "failed"
         state.ok = False
         state.msg = "账号密码登录失败,请检查账号密码是否正确"
@@ -348,7 +480,7 @@ async def perform_login_password(auth_token: str, account: str, password: str, r
                 account=account,
                 password=password,
             )
-            logger.info(f"[niki登录] 网页侧保存凭证 user_id={state.user_id} account={account[:3]}****")
+            logger.info(f"[niki登录] 网页侧保存凭证 user_id={state.user_id} account={mask_account(account)}")
         except Exception as e:
             logger.warning(f"[niki登录] 保存凭证失败: {e!r}")
 
@@ -379,8 +511,13 @@ async def _password_login_flow(
 
     返回 (是否成功, 展示文本)。
     """
+    # 撞库防护: 与网页侧共用同一份「聊天用户 × 每小时」密码失败配额
+    if len(_recent(_pwd_fail_marks, user_id)) >= _LOGIN_MAX_FAIL_PER_USER_HOUR:
+        return False, "账号密码登录尝试过于频繁，请稍后再试"
+
     login_result = await passport_login(account, password)
     if not login_result:
+        _take_quota(_pwd_fail_marks, user_id, _LOGIN_MAX_FAIL_PER_USER_HOUR)
         return False, "账号密码登录失败,请检查账号密码是否正确"
 
     token_info = {
@@ -406,6 +543,10 @@ async def _password_login_flow(
         nickname = refresh_result.get("nickname") or "搭配师"
         level = refresh_result.get("level") or 0
         return True, f"{LoginMsg.SUCCESS}\n搭配师: {nickname}\n等级: {level}"
+
+    if refresh_result is not None and not refresh_result.get("credential_saved", True):
+        # token 没落库 = 账号根本没绑上, 按登录失败回报(调用方不会再保存密码)
+        return False, refresh_result.get("refresh_status", "登录失败，请稍后重试")
 
     fail_msg = (refresh_result or {}).get("refresh_status", "登录凭证已保存,但数据刷新失败")
     # 刷新失败但凭证本身有效:视为登录成功(与网页侧口径一致)
@@ -456,7 +597,7 @@ async def login_by_password(bot: Bot, ev: Event, account: str, password: str) ->
     try:
         await NikiCredential.save_credential(user_id=ev.user_id, bot_id=ev.bot_id, account=account, password=password)
         saved_note = "\n已加密保存账号密码, 下次发送「登录」将自动登录"
-        logger.info(f"[niki登录] 保存凭证 user_id={ev.user_id} account={account[:3]}****")
+        logger.info(f"[niki登录] 保存凭证 user_id={ev.user_id} account={mask_account(account)}")
     except Exception as e:
         logger.warning(f"[niki登录] 保存凭证失败: {e!r}")
 

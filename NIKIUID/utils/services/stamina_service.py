@@ -22,6 +22,7 @@ import aiohttp
 
 from gsuid_core.logger import logger
 
+from ..utils import get_api_session
 from ..constants import CLIENT_ID, MYL_API_BASE
 from ..auth.passport import myl_sign_params
 from .draw_num_service import decompress_snappy_payload
@@ -168,23 +169,24 @@ async def fetch_realtime_stamina(
     now = int(time.time())
 
     try:
-        async with aiohttp.ClientSession() as session:
-            # 1. 触发游戏客户端上传最新数据(需要游戏在线)
-            await _trigger_start_sync(session, token, openid, cid)
+        session = get_api_session()
 
-            # 2. 拉取 note/book/info
-            url = f"{MYL_API_BASE}/v1/strategy/user/note/book/info"
-            payload = myl_sign_params(base_params.copy())
-            async with session.post(
-                url,
-                json=payload,
-                headers={"referer": "https://myl.nuanpaper.com/"},
-                timeout=aiohttp.ClientTimeout(total=15),
-            ) as resp:
-                if resp.status != 200:
-                    logger.warning(f"[niki体力] note/book/info 返回状态 {resp.status}")
-                    return None
-                raw = await resp.read()
+        # 1. 触发游戏客户端上传最新数据(需要游戏在线)
+        await _trigger_start_sync(session, token, openid, cid)
+
+        # 2. 拉取 note/book/info
+        url = f"{MYL_API_BASE}/v1/strategy/user/note/book/info"
+        payload = myl_sign_params(base_params.copy())
+        async with session.post(
+            url,
+            json=payload,
+            headers={"referer": "https://myl.nuanpaper.com/"},
+            timeout=aiohttp.ClientTimeout(total=15),
+        ) as resp:
+            if resp.status != 200:
+                logger.warning(f"[niki体力] note/book/info 返回状态 {resp.status}")
+                return None
+            raw = await resp.read()
 
         # 解压 snappy
         try:
@@ -228,7 +230,8 @@ async def fetch_realtime_stamina(
             "seconds_to_full": est["seconds_to_full"],
             "human_remaining": est["human_remaining"],
             "data_timestamp": data_ts,
-            "data_age_hours": (now - data_ts) / 3600,
+            # timestamp 缺失时不能拿 now - 0 当"数据年龄"(卡片会显示成几十万小时前)
+            "data_age_hours": (now - data_ts) / 3600 if data_ts > 0 else 0.0,
             "daily_task": daily["current"],  # 重置后的当前值
             "daily_task_raw": daily_api,  # API 原值(周累计,参考)
             "daily_task_max": DAILY_TASK_MAX,

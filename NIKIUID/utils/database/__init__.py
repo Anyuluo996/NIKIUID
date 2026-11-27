@@ -11,14 +11,14 @@ from __future__ import annotations
 from typing import Any, TypeVar
 from datetime import datetime
 
-from sqlmodel import Field, col, select
+from sqlmodel import Field, col, func, select
 from sqlalchemy import text, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gsuid_core.logger import logger
 from gsuid_core.webconsole.mount_app import PageSchema, GsAdminModel, site
 from gsuid_core.utils.database.startup import exec_list
-from gsuid_core.utils.database.base_models import User, with_session
+from gsuid_core.utils.database.base_models import User, with_session, with_read_session
 
 from ..auth.credential_store import decrypt_text, encrypt_text, mask_account
 
@@ -123,7 +123,8 @@ class NikiUser(User, table=True):
     ) -> T_NikiUser | None:
         """取该聊天用户最新登录的一行;未登录返回 None。
 
-        过滤掉 token 失效(status="expired")的账号。
+        只要求 openid / cookie 非空, 不按 status 过滤 —— 插件里没有任何地方调用
+        mark_expired(), token 是否失效由各数据接口按返回值判断。
         """
         result = await session.execute(
             select(cls)
@@ -137,6 +138,18 @@ class NikiUser(User, table=True):
             .limit(1)
         )
         return result.scalars().first()
+
+    @classmethod
+    @with_read_session
+    async def count_bound(cls: type[T_NikiUser], session: AsyncSession) -> int:
+        """已绑定账号的行数(与 get_active 同口径), 供「core 状态」展示。
+
+        纯查询挂 with_read_session: SQLite 上 @with_session 要排单写者闸门, 只读不该占。
+        """
+        result = await session.execute(
+            select(func.count()).select_from(cls).where(col(cls.openid) != "", col(cls.cookie) != "")
+        )
+        return int(result.scalar_one())
 
     @classmethod
     @with_session
@@ -372,6 +385,17 @@ class NikiCredential(User, table=True):
             return decrypt_text(self.account_enc), decrypt_text(self.password_enc)
         except Exception:
             return "", ""
+
+    @classmethod
+    @with_read_session
+    async def count_saved(cls: type[T_NikiCredential], session: AsyncSession) -> int:
+        """保存了登录凭证(可自动登录)的行数, 供「core 状态」展示。纯查询, 不占写闸门。"""
+        result = await session.execute(
+            select(func.count())
+            .select_from(cls)
+            .where(col(cls.account_enc) != "", col(cls.password_enc) != "")
+        )
+        return int(result.scalar_one())
 
     @classmethod
     @with_session

@@ -27,7 +27,8 @@ async def niki_login_cmd(bot: Bot, ev: Event):
     带参数时走账号密码直登:niki登录 手机号,密码(仅限私聊)
     无参数则获取一次性网页登录链接(短信验证,群聊/私聊均可)
     """
-    text = re.sub(r'["\n\t ]+', "", ev.text.strip())
+    # 只去掉引号/换行/制表符, 普通空格保留(密码可能含空格; 空格也是合法分隔符)
+    text = re.sub(r'["\r\n\t]+', "", ev.text).strip()
     if text == "":
         return await request_login(bot, ev)
 
@@ -40,15 +41,17 @@ async def niki_login_cmd(bot: Bot, ev: Event):
         )
         return
 
-    parts = re.split(r"[,\s]+", text)
-    if len(parts) < 2 or not parts[0] or not parts[1]:
+    # 只按第一个分隔符切, 其后的内容整体当密码 —— 原实现会先删光空格再按 [,\s]+ 切:
+    # 空格分隔根本用不了, 密码里的空格会被吃掉, 密码带逗号则被截断成前半段
+    sep = re.search(r"[,\s]", text)
+    if sep is None or not text[: sep.start()] or not text[sep.end() :]:
         await bot.send(
             "[无限暖暖]\n账号密码登录格式:niki登录 手机号,密码\n无参数则获取网页登录链接",
             at_sender=bool(ev.group_id),
         )
         return
 
-    account, password = parts[0], parts[1]
+    account, password = text[: sep.start()], text[sep.end() :]
     await login_by_password(bot, ev, account, password)
 
 

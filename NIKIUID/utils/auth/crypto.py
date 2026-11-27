@@ -16,8 +16,15 @@ def _pkcs7_pad(data: bytes, block_size: int = 16) -> bytes:
 
 
 def _pkcs7_unpad(data: bytes) -> bytes:
-    """Remove PKCS7 padding."""
+    """Remove PKCS7 padding; padding 非法(空串 / 长度越界 / 字节不符)时抛 ValueError。"""
+    if not data:
+        raise ValueError("empty plaintext")
     padding_len = data[-1]
+    # 不校验的话: 末字节为 0 会走成 data[:-0] == b""(静默返回空), 其它坏值返回半截乱码
+    if not 1 <= padding_len <= 16 or padding_len > len(data):
+        raise ValueError(f"invalid PKCS7 padding length: {padding_len}")
+    if data[-padding_len:] != bytes([padding_len]) * padding_len:
+        raise ValueError("invalid PKCS7 padding bytes")
     return data[:-padding_len]
 
 

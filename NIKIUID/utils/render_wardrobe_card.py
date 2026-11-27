@@ -26,7 +26,7 @@ from .services.image_service import (
     png_name_of_url,
     bulk_convert_webp,
 )
-from .services.blessing_service import download_blessing_icons  # 通用下载器
+from .services.blessing_service import bulk_download_icons  # 通用下载器
 
 # 单件图标与套装预览图缓存目录
 SUITS_DIR = USER_DATA_PATH / "suits"
@@ -132,6 +132,7 @@ async def localize_images(clothes: list[dict]) -> None:
     膨胀到 27MB, pytakumi 解码成为渲染第一瓶颈; 缩略图缺失时回退原图,
     再缺失才保留远程 URL。
     """
+    # 未缓存的图标并发下载(串行的话首次渲染要一张等一张); 已存在的秒回
     cloth_urls: list[str] = []
     for suit in clothes:
         for cloth in suit.get("cloths", []) or []:
@@ -139,11 +140,11 @@ async def localize_images(clothes: list[dict]) -> None:
             if url:
                 cloth_urls.append(url)
     if cloth_urls:
-        await download_blessing_icons(cloth_urls, CLOTHS_DIR)
+        await bulk_download_icons(cloth_urls, CLOTHS_DIR)
 
     suit_urls = [s.get("imgUrl") for s in clothes if s.get("imgUrl")]
     if suit_urls:
-        await download_blessing_icons(suit_urls, SUITS_DIR)
+        await bulk_download_icons(suit_urls, SUITS_DIR)
 
     # 生成渲染缩略图(并发转换; 已缓存且未过期则秒回)
     await bulk_convert_webp(
@@ -295,7 +296,11 @@ def build_wardrobe_context(
                 "collectedCount": int(suit.get("collectedCount", 0) or 0),
                 # 去重后的单件拥有数(collectedCount 是槽位数, 含重抽)
                 "ownedClothCount": sum(1 for c in cloths_view if c["owned"]),
-                "actualDrawCount": int(suit.get("totalDrawNum", 0) or 0) + int(suit.get("collectedCount", 0) or 0),
+                # totalDrawNum 已是 Σ(times_from_last + 1) —— 每抽到的一件都计 1 抽, 与线上
+                # 「总计共鸣次数」同口径(10529: 179)。初版算法的 totalDrawNum 是未 +1 的
+                # Σtimes, 当时页头要靠 + collectedCount 才等于真实抽数; 11-01 数值层重构把
+                # +1 挪进了 bump(), 这里再叠加就把每件多算一抽(页头均耗恒虚高 1.0)
+                "actualDrawCount": int(suit.get("totalDrawNum", 0) or 0),
                 "evolutionCount": int(suit.get("evolutionCount", 0) or 0),
                 "evolutionTotal": int(suit.get("evolutionTotal", 0) or 0),
                 "isCollected": is_owned,
@@ -380,7 +385,6 @@ def build_wardrobe_context(
         "total_evolutions": total_evolutions,
         "max_evolutions": max_evolutions,
         "clothes": clothes,
-        "clothes_json": json.dumps(clothes, ensure_ascii=False),
         "icon_path": "images/icon",
         "update_time": datetime.now().strftime("%Y-%m-%d %H:%M"),
     }

@@ -12,6 +12,8 @@
 #   CI_IMAGE   镜像 tag(默认 nikiuid-ci:latest)
 #   CI_PROXY   构建期代理(默认 http://host.docker.internal:17890,
 #              无代理环境置空: CI_PROXY= bash ci/run.sh)
+#   CI_BASE_IMAGE  基础镜像(默认 python:3.12-slim);验证最低 Python 版本兼容:
+#              CI_IMAGE=nikiuid-ci:py311 CI_BASE_IMAGE=python:3.11-slim bash ci/run.sh --build
 #
 # 代码注入方式:docker cp 打包进一次性容器,不用 bind mount ——
 # Windows 上 Docker Desktop 未对盘符授权文件共享时,-v 会静默卡死,
@@ -40,6 +42,9 @@ build_image() {
       --build-arg "HTTPS_PROXY=$PROXY"
     )
   fi
+  if [[ -n "${CI_BASE_IMAGE:-}" ]]; then
+    args+=(--build-arg "BASE_IMAGE=$CI_BASE_IMAGE")
+  fi
   echo "==> 构建镜像 $IMAGE"
   "${args[@]}"
 }
@@ -53,6 +58,7 @@ start_container() {
     --exclude=.pytest_cache \
     --exclude=.ruff_cache \
     --exclude=.venv \
+    --exclude=.pdm-build \
     -cf - . | docker cp - "$CONTAINER_NAME:$CONTAINER_DIR"
 }
 

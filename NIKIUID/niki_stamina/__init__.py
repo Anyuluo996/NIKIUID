@@ -216,8 +216,13 @@ async def niki_stamina_cmd(bot: Bot, ev: Event):
         cached_role = cached.get("login_info", {}).get("user_info", {}).get("role", {})
         data_source = "缓存"
 
-    # 3. 实时成功时也要取一次缓存(头像/nickname 在缓存里,实时接口不返回)
-    if realtime is not None:
+    uid = user.uid or user.openid
+    user_dir = USER_DATA_PATH / uid
+    avatar_file = user_dir / "avatar.png"
+
+    # 3. 实时成功时: 昵称/等级/头像优先用数据库字段和本地文件, 只有缺了才回读缓存
+    #    (缓存是整份手账 JSON, 以前每次查体力都要从库里读出来解析一遍)
+    if realtime is not None and not (user.nickname and user.level and avatar_file.exists()):
         cached = await load_cached_data(USER_DATA_PATH, user.openid, logger)
         if cached:
             cached_role = cached.get("login_info", {}).get("user_info", {}).get("role", {})
@@ -232,10 +237,7 @@ async def niki_stamina_cmd(bot: Bot, ev: Event):
 
     try:
         # 头像路径
-        uid = user.uid or user.openid
-        user_dir = USER_DATA_PATH / uid
         avatar_path = ""
-        avatar_file = user_dir / "avatar.png"
         if avatar_file.exists():
             avatar_path = f"file:///{str(avatar_file.resolve()).replace(chr(92), '/')}"
         elif role.get("avatar"):

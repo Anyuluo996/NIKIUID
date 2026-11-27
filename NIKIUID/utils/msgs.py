@@ -62,6 +62,14 @@ class LoginMsg:
     def link_expired(cls) -> str:
         return f"链接已失效，请回到对话重新发送 {niki_prefix()}登录"
 
+    @classmethod
+    def login_url_missing(cls) -> str:
+        return (
+            "暂时无法生成网页登录链接：插件还未配置「登录页面URL」。\n"
+            "请机器人管理员在 Core 控制台的 NIKIUID 插件配置里填写「登录页面URL」"
+            "（用户浏览器能打开的地址，建议 https://你的域名），填好后重新发送"
+        )
+
 
 class CardMsg:
     LOAD_FAILED = "卡片生成失败，请稍后再试"
@@ -72,6 +80,14 @@ class CardMsg:
 class RefreshMsg:
     FAILED = "刷新失败，token 可能已过期，请重新登录"
     REFRESHING = "正在刷新数据，请稍候..."
+
+    @classmethod
+    def failed(cls, result: dict) -> str:
+        """刷新失败文案: 带上服务层给出的具体原因, 没有原因才退回通用文案。"""
+        reason = result.get("refresh_status") or ""
+        if not reason:
+            return cls.FAILED
+        return f"{reason}\n如反复失败请重新发送【{niki_prefix()}登录】"
 
     @classmethod
     def success(cls, nickname: str, level: int) -> str:

@@ -21,6 +21,16 @@ DOC_NOW = 1782170450
 DOC_EXPECTED_CURRENT = 270
 
 
+@pytest.fixture(autouse=True)
+def _reset_login_quota():
+    """登录防滥用计数是模块级状态, 用例之间不能互相串账。"""
+    from gsuid_core.plugins.NIKIUID.NIKIUID.niki_login import login_service
+
+    login_service._clear_login_quota()
+    login_service.LOGIN_CACHE.clear()
+    yield
+
+
 @pytest.fixture
 def sample_dispatch():
     """4 个派遣任务样例,start_time 各不同。"""

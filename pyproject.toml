@@ -11,6 +11,12 @@ readme = "README.md"
 requires-python = ">=3.11, <4.0"
 dependencies = [
     "pycryptodome>=3.20.0",
+    # note/book/info 等 API 响应是 snappy 压缩, gsuid_core 本体并不带这个包;
+    # 缺了它共鸣抽数 / 已共鸣套装 / 实时体力全部拿不到
+    "python-snappy>=0.6.1",
+    # 插件自己 import httpx(共享下载客户端 / Passport 登录会话)。core 目前也带 httpx,
+    # 但它的下载层已迁到 httpx2; 显式声明, 免得哪天 core 不再依赖 httpx v1 时插件跟着断
+    "httpx>=0.23.0",
 ]
 
 [project.optional-dependencies]
@@ -25,6 +31,7 @@ dev = [
 testpaths = ["NIKIUID/tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.pyright]
 include = ["NIKIUID"]

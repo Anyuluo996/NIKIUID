@@ -33,7 +33,7 @@ from gsuid_core.logger import logger
 from gsuid_core.web_app import app
 
 from ..utils.cache import TimedCache
-from ..niki_login.login_service import _login_page_url
+from ..niki_login.login_service import LoginUrlUnavailable, _login_page_url
 from ..utils.render_wardrobe_card import (
     SUITS_DIR,
     CLOTHS_DIR,
@@ -247,6 +247,9 @@ async def create_gacha_page(
     try:
         base_url = (await _login_page_url()).rstrip("/")
         payload = await build_page_payload(data, login_info, get_user_dir_fn, base_url)
+    except LoginUrlUnavailable:
+        # 抽卡页面和登录页共用同一个对外地址, 没配就都不生成
+        return False, "抽卡页面生成失败：插件未配置「登录页面URL」，请管理员在 Core 控制台 NIKIUID 配置里填写后重试"
     except Exception as e:
         logger.exception(f"[niki抽卡页面] 生成失败: {e}")
         return False, "抽卡页面生成失败, 请稍后再试"
@@ -287,6 +290,8 @@ def _safe_fname(fname: str) -> bool:
     return (
         bool(fname)
         and len(fname) <= 120
+        # 控制字符/空字节(%00)会让后面的 is_file() 直接抛异常变成 500
+        and fname.isprintable()
         and "/" not in fname
         and "\\" not in fname
         and ".." not in fname

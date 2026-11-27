@@ -25,6 +25,7 @@ MODULES = [
     "gsuid_core.plugins.NIKIUID.NIKIUID.niki_refresh",
     "gsuid_core.plugins.NIKIUID.NIKIUID.niki_resources",
     "gsuid_core.plugins.NIKIUID.NIKIUID.niki_stamina",
+    "gsuid_core.plugins.NIKIUID.NIKIUID.niki_status",
 ]
 
 

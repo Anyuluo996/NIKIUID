@@ -13,11 +13,12 @@ import aiohttp
 
 from gsuid_core.logger import logger
 
+from ..utils import get_api_session
 from ..database import NikiUser
 from ..encoding import fix_encoding
 from ..storage_cache import save_cached_data
 from ..storage_assets import download_suit_images
-from .journal_service import fetch_journal_data
+from .journal_service import JournalFetchError, fetch_journal_data
 from ..resource.RESOURCE_PATH import USER_DATA_PATH
 
 # 套装图片统一存放在用户数据目录下的 suits 子目录
@@ -40,7 +41,9 @@ async def refresh_user_data(
         auto_refresh: 是否自动获取数据;False 则只保存凭证
 
     Returns:
-        包含 uid / nickname / level / success 等信息的字典
+        包含 uid / nickname / level / success 等信息的字典。
+        credential_saved 表示 token 是否已落库: False = 账号根本没绑上(落库失败),
+        调用方必须按登录失败回报, 不能说成"凭证已保存但刷新失败"。
     """
     openid = str(token_info.get("openid", ""))
     token = str(token_info.get("token", ""))
@@ -50,38 +53,50 @@ async def refresh_user_data(
 
     if not openid or not token:
         logger.error("[refresh] token_info 缺少 openid 或 token")
-        return {"success": False, "refresh_status": "登录凭证不完整"}
+        return {"success": False, "credential_saved": False, "refresh_status": "登录凭证不完整"}
 
     logger.debug(f"[refresh] user_id={user_id} openid={openid[:8]}***")
-
-    # 1. 保存 token 到数据库
-    await NikiUser.save_token(
-        user_id=user_id,
-        bot_id=bot_id,
-        openid=openid,
-        token=token,
-        device_id=device_id,
-        client_id=client_id,
-        area_id=area_id,
-    )
 
     result: dict = {
         "uid": "",
         "refresh_status": "",
         "success": False,
+        "credential_saved": False,
     }
+
+    # 1. 保存 token 到数据库。落库失败 = 账号没绑上(旧库 schema 不兼容 / 写超时 / 锁),
+    #    如实回报失败并带上原因, 否则调用方会继续按"已登录"走下去
+    try:
+        await NikiUser.save_token(
+            user_id=user_id,
+            bot_id=bot_id,
+            openid=openid,
+            token=token,
+            device_id=device_id,
+            client_id=client_id,
+            area_id=area_id,
+        )
+    except Exception as e:
+        logger.exception(f"[refresh] token 落库失败 user_id={user_id} openid={openid[:8]}***: {e}")
+        result["refresh_status"] = "登录凭证保存失败，请稍后重试"
+        return result
+    result["credential_saved"] = True
 
     if not auto_refresh:
         result["success"] = True
         result["refresh_status"] = "仅保存凭证"
         return result
 
-    # 2. 获取数据
-    data_result = await fetch_journal_data(
-        token=token,
-        openid=openid,
-        client_id=client_id,
-    )
+    # 2. 获取数据(共鸣接口整体失败时抛 JournalFetchError, 旧缓存原样保留)
+    try:
+        data_result = await fetch_journal_data(
+            token=token,
+            openid=openid,
+            client_id=client_id,
+        )
+    except JournalFetchError as e:
+        result["refresh_status"] = f"数据刷新失败：{e.reason}"
+        return result
 
     if not data_result:
         result["refresh_status"] = "数据刷新失败：token可能已过期或API返回空数据"
@@ -109,7 +124,9 @@ async def refresh_user_data(
         result["refresh_status"] = f"数据刷新失败：{'; '.join(error_msg)}，请检查token是否有效或重新登录"
         return result
 
-    uid = str(role_info.get("uid", state.get("userData", {}).get("role_id", openid)))
+    # uid 用 or 链兜底: get("uid", default) 在 uid 显式为 null 时会返回 None → 目录名变成 "None",
+    # 所有这类用户的头像都会写进同一个目录
+    uid = str(role_info.get("uid") or state.get("userData", {}).get("role_id") or openid)
 
     # 保存 JSON 缓存(用 uid 作为目录名,openid 作为内部 platform_user_id)
     await save_cached_data(USER_DATA_PATH, uid, openid, data_result, logger)
@@ -131,11 +148,10 @@ async def refresh_user_data(
             user_dir = USER_DATA_PATH / uid
             user_dir.mkdir(parents=True, exist_ok=True)
             avatar_path = user_dir / "avatar.png"
-            async with aiohttp.ClientSession() as session:
-                async with session.get(avatar_url, timeout=aiohttp.ClientTimeout(total=20)) as resp:
-                    if resp.status == 200:
-                        avatar_path.write_bytes(await resp.read())
-                        logger.info(f"头像已保存: {avatar_path}")
+            async with get_api_session().get(avatar_url, timeout=aiohttp.ClientTimeout(total=20)) as resp:
+                if resp.status == 200:
+                    avatar_path.write_bytes(await resp.read())
+                    logger.info(f"头像已保存: {avatar_path}")
     except Exception as e:
         logger.warning(f"下载头像失败: {e}")
 

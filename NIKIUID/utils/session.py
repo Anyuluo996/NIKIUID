@@ -22,7 +22,8 @@ async def require_user(bot: Bot, ev: Event) -> NikiUser | None:
         if user is None:
             return
 
-    token 失效(status="expired")的账号会被 get_active 过滤掉。
+    get_active 不按 status 过滤(没有调用方会调 mark_expired); 这里只是区分
+    "从未登录"和"有账号但当前不可用"两种提示文案。
     """
     user = await NikiUser.get_active(ev.user_id, ev.bot_id)
     if user is None:

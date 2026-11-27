@@ -14,6 +14,8 @@
 from __future__ import annotations
 
 import json
+import time
+import asyncio
 from typing import Any
 from collections import defaultdict
 
@@ -21,6 +23,7 @@ import aiohttp
 
 from gsuid_core.logger import logger
 
+from ..utils import get_api_session
 from ..constants import CLIENT_ID, MYL_API_BASE
 from ..auth.passport import myl_sign_params
 
@@ -42,26 +45,34 @@ WORLD_PLAN: dict[str, list[tuple[str, list[str]]]] = {
 }
 
 
+_RES_MAX_CACHE_TTL = 600.0  # 静态 KV 文件, 进程内缓存 10 分钟(版本更新后最多滞后这么多)
+_res_max_cache: tuple[dict[str, int], float] | None = None
+
+
 async def fetch_explore_res_max() -> dict[str, int] | None:
     """拉取探索总览分母静态文件(KV, 不需要登录态)。
 
     Returns:
         exploreResMax 字典(whimsystar_max 等), 失败返回 None
     """
+    global _res_max_cache
+    if _res_max_cache and time.monotonic() - _res_max_cache[1] < _RES_MAX_CACHE_TTL:
+        return _res_max_cache[0]
     try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(
-                EXPLORE_RES_MAX_URL,
-                timeout=aiohttp.ClientTimeout(total=15),
-            ) as resp:
-                if resp.status != 200:
-                    logger.warning(f"[explore] exploreResMax 拉取失败: HTTP {resp.status}")
-                    return None
-                payload = await resp.json(content_type=None)
+        async with get_api_session().get(
+            EXPLORE_RES_MAX_URL,
+            timeout=aiohttp.ClientTimeout(total=15),
+        ) as resp:
+            if resp.status != 200:
+                logger.warning(f"[explore] exploreResMax 拉取失败: HTTP {resp.status}")
+                return None
+            payload = await resp.json(content_type=None)
         res_max = payload.get("exploreResMax")
         if isinstance(res_max, dict):
             logger.info(f"[explore] exploreResMax 拉取成功: {res_max}")
-            return {k: int(v) for k, v in res_max.items() if str(v).isdigit()}
+            parsed = {k: int(v) for k, v in res_max.items() if str(v).isdigit()}
+            _res_max_cache = (parsed, time.monotonic())
+            return parsed
         return None
     except Exception as e:
         logger.warning(f"[explore] exploreResMax 拉取异常: {e}")
@@ -179,68 +190,78 @@ async def fetch_resource_map(
             "token": token,
             "openid": openid,
         }
-        catalog_lists: dict[str, list[dict]] = {}
-        spawner_lists: dict[str, list[dict]] = {}
-        stages: dict[str, list[dict]] = {}
+        session = get_api_session()
+        timeout = aiohttp.ClientTimeout(total=30)
 
-        async with aiohttp.ClientSession() as session:
+        async def _stage_list() -> dict[str, list[dict]]:
             # stage 刷点(室内关卡)
             try:
                 stage_data = myl_sign_params(base_params.copy())
                 async with session.post(
                     f"{MYL_API_BASE}/v1/strategy/map/stage/spawner/list",
                     json=stage_data,
-                    timeout=aiohttp.ClientTimeout(total=30),
+                    timeout=timeout,
                 ) as resp:
                     if resp.status == 200:
                         raw = await resp.read()
-                        stages = _decode_snappy_json(raw).get("stages") or {}
+                        return _decode_snappy_json(raw).get("stages") or {}
             except Exception as e:
                 logger.warning(f"[explore] stage/spawner/list 失败: {e}")
+            return {}
 
-            # 每个 world 的 catalog + spawner
-            for world in (WORLD_DQY, WORLD_DQZJ, WORLD_WXJ):
-                try:
-                    cat_data = myl_sign_params(base_params.copy())
-                    async with session.post(
-                        f"{MYL_API_BASE}/v1/strategy/map/catalog/list",
-                        json={**cat_data, "world_id": world},
-                        timeout=aiohttp.ClientTimeout(total=30),
-                    ) as resp:
-                        if resp.status == 200:
-                            catalog_lists[world] = (await resp.json()).get("data") or {}
-                except Exception as e:
-                    logger.warning(f"[explore] catalog/list({world}) 失败: {e}")
+        async def _world(world: str) -> tuple[dict, list[dict]]:
+            """单个 world 的 catalog + spawner, 失败的部分为空。"""
+            catalog_lists_w: dict = {}
+            spawner_list: list[dict] = []
+            try:
+                cat_data = myl_sign_params(base_params.copy())
+                async with session.post(
+                    f"{MYL_API_BASE}/v1/strategy/map/catalog/list",
+                    json={**cat_data, "world_id": world},
+                    timeout=timeout,
+                ) as resp:
+                    if resp.status == 200:
+                        catalog_lists_w = (await resp.json()).get("data") or {}
+            except Exception as e:
+                logger.warning(f"[explore] catalog/list({world}) 失败: {e}")
 
-                try:
-                    spawn_data = myl_sign_params(base_params.copy())
-                    async with session.post(
-                        f"{MYL_API_BASE}/v1/strategy/map/spawner/list",
-                        json={**spawn_data, "catalog_type_id": [], "world_id": world},
-                        timeout=aiohttp.ClientTimeout(total=30),
-                    ) as resp:
-                        if resp.status == 200:
-                            raw = await resp.read()
-                            spawner_lists[world] = _decode_snappy_json(raw).get("list") or []
-                except Exception as e:
-                    logger.warning(f"[explore] spawner/list({world}) 失败: {e}")
+            try:
+                spawn_data = myl_sign_params(base_params.copy())
+                async with session.post(
+                    f"{MYL_API_BASE}/v1/strategy/map/spawner/list",
+                    json={**spawn_data, "catalog_type_id": [], "world_id": world},
+                    timeout=timeout,
+                ) as resp:
+                    if resp.status == 200:
+                        raw = await resp.read()
+                        spawner_list = _decode_snappy_json(raw).get("list") or []
+            except Exception as e:
+                logger.warning(f"[explore] spawner/list({world}) 失败: {e}")
+            return catalog_lists_w, spawner_list
 
+        async def _user_info() -> dict[str, Any]:
             # map/user/info(已获得的 star/dewdrop/pillar ID 列表)
-            info: dict[str, Any] = {}
             if map_user_info:
-                info = map_user_info
-            else:
-                try:
-                    mu_data = myl_sign_params(base_params.copy())
-                    async with session.post(
-                        f"{MYL_API_BASE}/v1/strategy/map/user/info",
-                        json=mu_data,
-                        timeout=aiohttp.ClientTimeout(total=30),
-                    ) as resp:
-                        if resp.status == 200:
-                            info = (await resp.json()).get("data") or {}
-                except Exception as e:
-                    logger.warning(f"[explore] map/user/info 失败: {e}")
+                return map_user_info
+            try:
+                mu_data = myl_sign_params(base_params.copy())
+                async with session.post(
+                    f"{MYL_API_BASE}/v1/strategy/map/user/info",
+                    json=mu_data,
+                    timeout=timeout,
+                ) as resp:
+                    if resp.status == 200:
+                        return (await resp.json()).get("data") or {}
+            except Exception as e:
+                logger.warning(f"[explore] map/user/info 失败: {e}")
+            return {}
+
+        # stage 列表 / 三个 world / 用户数据互不依赖, 并发请求(串行是 7 个请求逐个等)
+        stages, dqy, dqzj, wxj, info = await asyncio.gather(
+            _stage_list(), _world(WORLD_DQY), _world(WORLD_DQZJ), _world(WORLD_WXJ), _user_info()
+        )
+        catalog_lists = {WORLD_DQY: dqy[0], WORLD_DQZJ: dqzj[0], WORLD_WXJ: wxj[0]}
+        spawner_lists = {WORLD_DQY: dqy[1], WORLD_DQZJ: dqzj[1], WORLD_WXJ: wxj[1]}
 
         obtained: set = set()
         for key in ("star", "dewdrop", "pillar"):

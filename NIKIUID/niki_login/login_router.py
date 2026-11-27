@@ -11,7 +11,7 @@ import re
 from dataclasses import asdict
 
 from fastapi import Request
-from pydantic import BaseModel
+from pydantic import Field, BaseModel
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from gsuid_core.logger import logger
@@ -31,9 +31,12 @@ from ..utils.resource.RESOURCE_PATH import NIKI_TEMPLATES
 _MOBILE_RE = re.compile(r"^1\d{10}$")
 _CODE_RE = re.compile(r"^\d{4,8}$")
 
+# 登录页/状态接口都带会话 token, 一律不许浏览器或中间缓存留存
+_NO_STORE = {"Cache-Control": "no-store"}
+
 
 def _json(result: LoginResult) -> JSONResponse:
-    return JSONResponse(asdict(result), status_code=200 if result.ok else 400)
+    return JSONResponse(asdict(result), status_code=200 if result.ok else 400, headers=_NO_STORE)
 
 
 def _login_user_id(auth_token: str) -> str:
@@ -42,20 +45,21 @@ def _login_user_id(auth_token: str) -> str:
 
 
 class _SendSmsPayload(BaseModel):
-    auth: str
-    mobile: str
+    # 长度上限: 超长 payload 不进日志/加密/转发链路
+    auth: str = Field(max_length=64)
+    mobile: str = Field(max_length=20)
 
 
 class _LoginPayload(BaseModel):
-    auth: str
-    mobile: str
-    code: str
+    auth: str = Field(max_length=64)
+    mobile: str = Field(max_length=20)
+    code: str = Field(max_length=16)
 
 
 class _PasswordLoginPayload(BaseModel):
-    auth: str
-    account: str
-    password: str
+    auth: str = Field(max_length=64)
+    account: str = Field(max_length=128)
+    password: str = Field(max_length=128)
     remember: bool = False
 
 
@@ -64,7 +68,7 @@ async def niki_login_page(auth_token: str) -> HTMLResponse:
     """登录页:校验 auth token 有效后渲染 login.html。"""
     state: LoginState | None = LOGIN_CACHE.get(auth_token)
     if not state:
-        return HTMLResponse(LoginMsg.link_expired(), status_code=404)
+        return HTMLResponse(LoginMsg.link_expired(), status_code=404, headers=_NO_STORE)
     # 已登录或数据刷新中:直接去完成页,由页面轮询真实终态,
     # 不再渲染登录表单(重提交只会命中幂等分支)
     if state.ok or state.status == "refreshing":
@@ -79,7 +83,8 @@ async def niki_login_page(auth_token: str) -> HTMLResponse:
                 "loginSuccess": LoginMsg.SMS_VERIFIED,
                 "loginFailed": LoginMsg.USER_CENTER_LOGIN_FAILED,
             },
-        )
+        ),
+        headers=_NO_STORE,
     )
 
 
@@ -92,7 +97,7 @@ async def niki_login_done(request: Request) -> HTMLResponse:
     不带参数时为静态完成页(兼容旧链接)。
     """
     auth_token = request.query_params.get("auth", "")
-    return HTMLResponse(NIKI_TEMPLATES.get_template("done.html").render(auth=auth_token))
+    return HTMLResponse(NIKI_TEMPLATES.get_template("done.html").render(auth=auth_token), headers=_NO_STORE)
 
 
 @app.post("/niki/sendSmsCode")
@@ -146,7 +151,7 @@ async def niki_login_status(auth_token: str) -> JSONResponse:
     """查询登录状态(完成页轮询用)。"""
     state: LoginState | None = LOGIN_CACHE.get(auth_token)
     if not state:
-        return JSONResponse({"status": "expired"})
+        return JSONResponse({"status": "expired"}, headers=_NO_STORE)
     return JSONResponse(
         {
             "status": state.status,
@@ -155,5 +160,6 @@ async def niki_login_status(auth_token: str) -> JSONResponse:
             # 刷新结果(success 时):含 nickname/level/message,
             # message 非空表示凭证已保存但数据刷新失败
             "result": state.result or {},
-        }
+        },
+        headers=_NO_STORE,
     )
