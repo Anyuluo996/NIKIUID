@@ -197,6 +197,14 @@ async def fetch_resonance_with_api(token: str, openid: str, client_id: int | Non
                 iid = c.get("item_id")
                 if iid is not None:
                     user_self_stats[f"currency_{iid}"] = c.get("count", 0)
+        # 累计获取量(3.0 西西亚口径: 奇想星=45, 灵感露珠=44)
+        # 前端模块 77727 用 currency_total_acquired 而非 currency_count 取西西亚分子
+        user_self_stats["currency_total_acquired"] = igm.get("currency_total_acquired", [])
+        for c in igm.get("currency_total_acquired", []):
+            if isinstance(c, dict):
+                iid = c.get("item_id")
+                if iid is not None:
+                    user_self_stats[f"currency_total_{iid}"] = c.get("count", 0)
 
         logger.info(
             f"从 API 获取到 {len(raw_suit_list)} 个套装，{len(owned_suit_ids)} 个已共鸣，"

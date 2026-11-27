@@ -9,17 +9,19 @@ from gsuid_core.ai_core.trigger_bridge import ai_return
 
 from .resource.RESOURCE_PATH import NIKI_TEMPLATES
 
-# exploreResMax 缺失时的分母兜底(2026-11-01 版本值, 会随版本过期)
+# exploreResMax 缺失时的分母兜底(2026-11-28 3.0 版本值, 会随版本过期)
 _RES_MAX_FALLBACK = {
     "whimsystar_max": 378,
     "dew_max": 1993,
-    "pillar_max": 240,
+    "pillar_max": 313,
     "imagine_ballon_max": 56,
     "flame_light_stone_max": 261,
     "imagine_foam_max": 41,
     "worry_free_beads_max": 233,
-    "yzzt_whimsystar_max": 626,
-    "yzzt_dew_max": 3203,
+    "yzzt_whimsystar_max": 627,
+    "yzzt_dew_max": 3219,
+    "xixiya_whimsystar_max": 328,
+    "xixiya_dew_max": 1860,
 }
 
 
@@ -126,6 +128,28 @@ def get_regions() -> list[dict[str, Any]]:
                     "name": "流转之柱",
                     "icon": "pillar",
                     "key": "pillar_yz",
+                },
+            ],
+        },
+        {
+            # 3.0 新区: 西西亚(西西亚城 + 茜尔梅斯)
+            # 分子走 currency_total_acquired(item_id 45=奇想星 / 44=灵感露珠),
+            # 不走 resourceMap 刷点聚合 —— 西西亚尚未进 world 配置
+            "id": 6,
+            "name": "西西亚",
+            "icon": "whimy_star",
+            "items": [
+                {
+                    "id": "whimystar_num_xx",
+                    "name": "奇想星",
+                    "icon": "whimy_star",
+                    "key": "whimy_star_xx",
+                },
+                {
+                    "id": "dew_num_xx",
+                    "name": "灵感露珠",
+                    "icon": "inspiration_dew",
+                    "key": "dewdrop_xx",
                 },
             ],
         },
@@ -297,6 +321,9 @@ def build_journal_context(
         # 伊赞奇想星/露珠(currency_count)
         "whimsystar_yz": _ud("currency_25"),
         "dew_yz": _ud("currency_24"),
+        # 西西亚奇想星/露珠(3.0 新区: 分子走 currency_total_acquired 的 item_id 45/44)
+        "whimsystar_xx": _ud("currency_total_45") or _ud("currency_45"),
+        "dew_xx": _ud("currency_total_44") or _ud("currency_44"),
         # ---- 分母(exploreResMax 动态值, 兜底为上次验证的版本值) ----
         "whimystar_total": res_max.get("whimsystar_max", 0),
         "dew_total": res_max.get("dew_max", 0),
@@ -306,6 +333,8 @@ def build_journal_context(
         "pillar_completed": pillar_completed,
         "yz_whimystar_total": res_max.get("yzzt_whimsystar_max", 0),
         "yz_dew_total": res_max.get("yzzt_dew_max", 0),
+        "xx_whimystar_total": res_max.get("xixiya_whimsystar_max", 0),
+        "xx_dew_total": res_max.get("xixiya_dew_max", 0),
         "lantern_total": lantern["total"],
         "bell_total": bell["total"],
         "lantern_pillar_num": lantern_pillar["num"],
