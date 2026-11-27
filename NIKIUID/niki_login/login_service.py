@@ -23,6 +23,7 @@ from gsuid_core.logger import logger
 from gsuid_core.models import Event
 from gsuid_core.segment import MessageSegment
 
+from .transport import NikiCredential as ExternalCredential, TransportError, build_transport
 from ..utils.msgs import LoginMsg, send_niki_notify
 from ..utils.cache import TimedCache
 from ..utils.database import NikiUser, NikiCredential
@@ -36,6 +37,17 @@ from ..utils.services.refresh_service import refresh_user_data
 _MAX_LOGIN_TTL_S = 3600
 LOGIN_CACHE: TimedCache = TimedCache(timeout=_MAX_LOGIN_TTL_S, maxsize=256)
 LOGIN_POLL_INTERVAL = 2.0
+
+# 外置模式下按聊天用户记录进行中的 listen(bot_id:user_id → True)。
+# 外置 auth token 是每次随机生成的,不能拿它当防重 key —— 必须按用户维度守卫,
+# 否则重复发「niki登录」会为同一用户叠多个会话和监听
+EXTERNAL_PENDING: TimedCache = TimedCache(timeout=_MAX_LOGIN_TTL_S, maxsize=128)
+# 用户 → 进行中的外置 auth token:重复请求复用同一会话(服务端按 auth 去重),只重发链接
+EXTERNAL_AUTH: TimedCache = TimedCache(timeout=_MAX_LOGIN_TTL_S, maxsize=128)
+
+
+def _external_user_key(ev: Event) -> str:
+    return f"{ev.bot_id}:{ev.user_id}"
 
 # 后台刷新任务强引用集,防止 task 被 GC
 _BACKGROUND_REFRESH_TASKS: set[asyncio.Task] = set()
@@ -229,7 +241,11 @@ async def _send_login_link(bot: Bot, ev: Event, url: str) -> None:
 
 
 async def request_login(bot: Bot, ev: Event) -> None:
-    """发起登录:有保存的凭证先自动登录,失败再发网页链接。"""
+    """发起登录:有保存的凭证先自动登录,失败再发网页链接。
+
+    网页链接按 NikiLoginTransport 分流:local 走 Core 内嵌路由,
+    http_poll/sse/ws 走外置 niki-login 服务(Core 无需公网暴露)。
+    """
     cred = await NikiCredential.get_latest_credential(user_id=ev.user_id, bot_id=ev.bot_id)
     if cred is not None:
         mask = cred.account_mask or "已保存账号"
@@ -248,7 +264,11 @@ async def request_login(bot: Bot, ev: Event) -> None:
         # 自动登录失败(密码改了/服务不可用等):告知原因后回退网页链接
         await send_niki_notify(bot, ev, f"自动登录失败: {text}\n已为你生成网页登录链接")
 
-    await _issue_login_link(bot, ev)
+    transport_name = str(NikiConfig.get_config("NikiLoginTransport").data).strip()
+    if transport_name in {"", "local"}:
+        await _issue_login_link(bot, ev)
+    else:
+        await _request_login_external(bot, ev)
 
 
 async def auto_login_with_credential(ev: Event, cred: NikiCredential) -> tuple[bool, str]:
@@ -300,6 +320,133 @@ async def _issue_login_link(bot: Bot, ev: Event) -> None:
     text = f"{LoginMsg.SUCCESS}\n搭配师: {nickname}\n等级: {level}"
     if extra:
         text += f"\n{extra}"
+    await send_niki_notify(bot, ev, text)
+
+
+def _refresh_outcome_text(refresh_result: dict | None) -> tuple[bool, str]:
+    """refresh_user_data 结果 → (是否算登录成功, 展示文本)。外置登录与密码直登共用。
+
+    credential_saved=False = token 没落库 = 账号根本没绑上,必须按登录失败回报。
+    """
+    if refresh_result and refresh_result.get("success"):
+        nickname = refresh_result.get("nickname") or "搭配师"
+        level = refresh_result.get("level") or 0
+        extra = refresh_result.get("message") or ""
+        text = f"{LoginMsg.SUCCESS}\n搭配师: {nickname}\n等级: {level}"
+        if extra:
+            text += f"\n{extra}"
+        return True, text
+    if refresh_result is not None and not refresh_result.get("credential_saved", True):
+        return False, refresh_result.get("refresh_status", "登录失败，请稍后重试")
+    fail_msg = (refresh_result or {}).get("refresh_status", "登录凭证已保存,但数据刷新失败")
+    # 刷新失败但凭证本身有效:视为登录成功(与网页侧口径一致)
+    return True, fail_msg
+
+
+async def _request_login_external(bot: Bot, ev: Event) -> None:
+    """外置登录:niki-login 服务托管登录页与 passport 验证,本端只订阅终态。
+
+    流程:POST /niki/start 建会话 → 发链接 → listen 终态 →
+    拿凭证 {token,openid,...} 走 refresh_user_data 落库+刷新 → 通知结果。
+    同一用户重复请求时复用进行中的会话,只重发链接,不叠监听。
+    """
+    base_url = str(NikiConfig.get_config("NikiLoginUrl").data).strip()
+    if not base_url:
+        logger.warning("[niki登录] 接入方式为外置但 NikiLoginUrl 未配置")
+        return await bot.send(
+            f"[无限暖暖] {LoginMsg.login_url_missing()}",
+            at_sender=bool(ev.group_id),
+        )
+
+    user_key = _external_user_key(ev)
+    # 复用该用户进行中的会话 token(服务端 create_session 按 auth 去重);没有才新开
+    auth_token = EXTERNAL_AUTH.get(user_key) or secrets.token_urlsafe(16)
+    EXTERNAL_AUTH.set(user_key, auth_token)
+
+    try:
+        transport = build_transport(base_url)
+        page_url = await transport.start(
+            auth=auth_token,
+            user_id=ev.user_id,
+            bot_id=ev.bot_id,
+            group_id=ev.group_id,
+        )
+    except TransportError as err:
+        EXTERNAL_AUTH.pop(user_key)
+        logger.warning(f"[niki登录] 外置 start 失败 user_id={ev.user_id}: {err}")
+        return await send_niki_notify(bot, ev, LoginMsg.USER_CENTER_LOGIN_FAILED)
+    except Exception as err:
+        # transport 之外的一切意外(配置炸了/依赖缺失):兜底通知,不让用户静默失联
+        EXTERNAL_AUTH.pop(user_key)
+        logger.exception(f"[niki登录] 外置 start 意外异常 user_id={ev.user_id}: {err!r}")
+        return await send_niki_notify(bot, ev, LoginMsg.USER_CENTER_LOGIN_FAILED)
+
+    await _send_login_link(bot, ev, page_url)
+
+    # 已有进行中的 listen:仅重发链接,不另开监听,否则多个 listen 会竞争同一终态
+    if EXTERNAL_PENDING.get(user_key):
+        return
+    EXTERNAL_PENDING.set(user_key, True)
+    try:
+        result = await transport.listen(auth_token)
+    except TransportError as err:
+        logger.warning(f"[niki登录] 外置 listen 失败 user_id={ev.user_id}: {err}")
+        return await send_niki_notify(bot, ev, LoginMsg.USER_CENTER_LOGIN_FAILED)
+    except Exception as err:
+        # 最终防线:listen 协程里未被 transport 归类的异常也必须给用户一个交代
+        logger.exception(f"[niki登录] 外置 listen 意外异常 user_id={ev.user_id}: {err!r}")
+        return await send_niki_notify(bot, ev, LoginMsg.USER_CENTER_LOGIN_FAILED)
+    finally:
+        EXTERNAL_PENDING.pop(user_key)
+        EXTERNAL_AUTH.pop(user_key)
+
+    if result is None or result.status == "expired":
+        return await send_niki_notify(bot, ev, LoginMsg.timeout())
+    if result.status != "success":
+        message = result.msg or LoginMsg.USER_CENTER_LOGIN_FAILED
+        return await send_niki_notify(bot, ev, message)
+
+    credential = result.credential
+    if credential is None:
+        # success 但凭证已被消费(重复请求命中已完成会话):结果早已通知过,不再刷失败
+        logger.info(f"[niki登录] 外置会话终态已被消费 user_id={ev.user_id},跳过重复处理")
+        return await bot.send(
+            "[无限暖暖] 本次登录已完成, 请查看之前的登录结果通知",
+            at_sender=bool(ev.group_id),
+        )
+
+    await _finish_external_login(bot, ev, credential)
+
+
+async def _finish_external_login(bot: Bot, ev: Event, credential: ExternalCredential) -> None:
+    """外置登录成功:票据直接走 refresh_user_data 落库+刷新,与本地模式同一落库口径。
+
+    与本地模式的差异:凭证是 token 票据而非账号密码,无法保存自动登录凭证
+    (外置页面不收集密码,私聊直登仍可保存)。
+    """
+    token_info = {
+        "token": credential.token,
+        "openid": credential.openid,
+        "client_id": credential.client_id,
+        "area_id": credential.area_id,
+        "device_id": credential.device_id,
+        "platform_user_id": ev.user_id,
+    }
+
+    auto_refresh = bool(NikiConfig.get_config("NikiLoginAutoRefresh").data)
+    try:
+        refresh_result = await refresh_user_data(
+            user_id=ev.user_id,
+            bot_id=ev.bot_id,
+            token_info=token_info,
+            auto_refresh=auto_refresh,
+        )
+    except Exception as e:
+        logger.exception(f"[niki登录] 外置登录后刷新异常 user_id={ev.user_id}: {e}")
+        refresh_result = None
+
+    # 统一文案口径:落库失败按登录失败回报,凭证有效但刷新失败按登录成功+警告回报
+    _, text = _refresh_outcome_text(refresh_result)
     await send_niki_notify(bot, ev, text)
 
 
@@ -539,18 +686,8 @@ async def _password_login_flow(
         logger.exception(f"[niki登录] 账号密码登录后刷新异常: {e}")
         refresh_result = None
 
-    if refresh_result and refresh_result.get("success"):
-        nickname = refresh_result.get("nickname") or "搭配师"
-        level = refresh_result.get("level") or 0
-        return True, f"{LoginMsg.SUCCESS}\n搭配师: {nickname}\n等级: {level}"
-
-    if refresh_result is not None and not refresh_result.get("credential_saved", True):
-        # token 没落库 = 账号根本没绑上, 按登录失败回报(调用方不会再保存密码)
-        return False, refresh_result.get("refresh_status", "登录失败，请稍后重试")
-
-    fail_msg = (refresh_result or {}).get("refresh_status", "登录凭证已保存,但数据刷新失败")
-    # 刷新失败但凭证本身有效:视为登录成功(与网页侧口径一致)
-    return True, fail_msg
+    # 与外置登录共用同一套结果口径(含 credential_saved=False 按失败回报)
+    return _refresh_outcome_text(refresh_result)
 
 
 async def logout(bot: Bot, ev: Event) -> None:

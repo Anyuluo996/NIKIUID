@@ -33,6 +33,7 @@ from gsuid_core.logger import logger
 from gsuid_core.web_app import app
 
 from ..utils.cache import TimedCache
+from ..niki_config.niki_config import NikiConfig
 from ..niki_login.login_service import LoginUrlUnavailable, _login_page_url
 from ..utils.render_wardrobe_card import (
     SUITS_DIR,
@@ -238,6 +239,27 @@ async def build_page_payload(
     }
 
 
+class GachaUrlUnavailable(Exception):
+    """外置登录模式下未单独配置抽卡页域名: 登录域名指向 niki-login 服务, 不代理抽卡页。"""
+
+
+async def _gacha_page_url() -> str:
+    """抽卡页面对外地址:优先 NikiGachaUrl,留空沿用登录页 URL。
+
+    外置登录模式下登录域名指向 niki-login 服务(不代理 /niki/gacha),
+    抽卡页仍由 Core 服务,必须单独配置 NikiGachaUrl,否则生成的链接必 404。
+    """
+    url = str(NikiConfig.get_config("NikiGachaUrl").data).strip()
+    if url:
+        # 配了尾斜杠会拼出 //niki/gacha/... (路由 404),统一去掉
+        url = url if url.startswith(("http://", "https://")) else f"https://{url}"
+        return url.rstrip("/")
+    transport = str(NikiConfig.get_config("NikiLoginTransport").data).strip()
+    if transport not in {"", "local"}:
+        raise GachaUrlUnavailable
+    return await _login_page_url()
+
+
 async def create_gacha_page(
     data: dict,
     login_info: dict | None,
@@ -245,11 +267,16 @@ async def create_gacha_page(
 ) -> tuple[bool, str]:
     """生成临时页面: 缓存 payload 并返回给用户的消息文本。"""
     try:
-        base_url = (await _login_page_url()).rstrip("/")
+        base_url = (await _gacha_page_url()).rstrip("/")
         payload = await build_page_payload(data, login_info, get_user_dir_fn, base_url)
     except LoginUrlUnavailable:
         # 抽卡页面和登录页共用同一个对外地址, 没配就都不生成
         return False, "抽卡页面生成失败：插件未配置「登录页面URL」，请管理员在 Core 控制台 NIKIUID 配置里填写后重试"
+    except GachaUrlUnavailable:
+        return False, (
+            "抽卡页面生成失败：当前为外置登录模式, 需在 Core 控制台 NIKIUID 配置里"
+            "单独填写「抽卡页面URL」(指向 Core 的对外域名)后重试"
+        )
     except Exception as e:
         logger.exception(f"[niki抽卡页面] 生成失败: {e}")
         return False, "抽卡页面生成失败, 请稍后再试"
