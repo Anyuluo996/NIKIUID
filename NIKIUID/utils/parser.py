@@ -15,6 +15,7 @@ _SIMPLE_COMMANDS: dict[str, CommandKind] = {
     "登录": "login",
     "dl": "login",
     "刷新": "refresh",
+    "更新": "refresh",
     "sx": "refresh",
     "卡片": "card",
     "kp": "card",

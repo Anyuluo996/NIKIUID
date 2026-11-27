@@ -18,7 +18,7 @@ sv_niki_refresh = SV("niki刷新")
 
 
 @sv_niki_refresh.on_command(
-    ("刷新", "sx", "sync"),
+    ("刷新", "sx", "sync", "更新"),
     block=True,
     to_ai="""刷新无限暖暖手账数据
 
@@ -30,7 +30,7 @@ sv_niki_refresh = SV("niki刷新")
     """,
 )
 async def niki_refresh_cmd(bot: Bot, ev: Event):
-    """niki刷新 / nk刷新 - 重新拉取奇想手账数据"""
+    """niki刷新 / nk刷新 / nk更新 - 重新拉取奇想手账数据"""
     user = await require_user(bot, ev)
     if user is None:
         return

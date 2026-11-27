@@ -201,6 +201,13 @@
             margin-left: 10px;
         }
 
+        /* 星冕皇冠(120x88, 比例 1.36)与五星/四星的横向星芒不同, 单独按比例收窄 */
+        .lv-icon.crown {
+            width: 20px;
+            height: 15px;
+            object-fit: contain;
+        }
+
         .suit-sub {
             display: flex;
             align-items: center;
@@ -354,7 +361,7 @@
             <div class="page-head">
                 <div class="suit-no">{{ '%02d' % loop.index }}</div>
                 <div class="head-main">
-                    <div class="suit-name">{{ suit.subSuit }}<img src="images/icon/{{ '五星' if suit.level == 5 else '四星' }}.webp" alt="" class="lv-icon"><span class="evo-seal">{% for i in range(suit.evolutionTotal) %}{{ "★" if i < suit.evolutionCount else "☆" }}{% endfor %}</span></div>
+                    <div class="suit-name">{{ suit.subSuit }}<img src="images/icon/{{ '星冕' if suit.level == 8 else ('五星' if suit.level == 5 else '四星') }}.webp" alt="" class="lv-icon{% if suit.level == 8 %} crown{% endif %}"><span class="evo-seal">{% for i in range(suit.evolutionTotal) %}{{ "★" if i < suit.evolutionCount else "☆" }}{% endfor %}</span></div>
                     <div class="suit-sub">{{ suit.bigSuit }} · 共 {{ suit.cloths | length }} 件</div>
                 </div>
                 <div class="head-stats">

@@ -236,6 +236,13 @@
             margin-right: 10px;
         }
 
+        /* 星冕皇冠(120x88, 比例 1.36)与五星/四星的横向星芒不同, 单独按比例收窄 */
+        .lv-icon.crown {
+            width: 20px;
+            height: 15px;
+            object-fit: contain;
+        }
+
         .collect-chip {
             display: inline-block;
             background: rgba(63, 191, 143, 0.16);
@@ -449,7 +456,7 @@
                         </div>
                         <div class="suit-name">{{ suit.subSuit }}</div>
                         <div class="status-line">
-                            <img src="images/icon/{{ '星冕' if suit.level == 8 else ('五星' if suit.level == 5 else '四星') }}.webp" alt="" class="lv-icon">
+                            <img src="images/icon/{{ '星冕' if suit.level == 8 else ('五星' if suit.level == 5 else '四星') }}.webp" alt="" class="lv-icon{% if suit.level == 8 %} crown{% endif %}">
                             <span class="collect-chip{{ ' partial' if suit.ownedClothCount < suit.cloths | length else '' }}">✓ {{ suit.ownedClothCount }}/{{ suit.cloths | length }}{% if suit.cloths | length > 0 and suit.ownedClothCount >= suit.cloths | length %} 集齐达成{% endif %}</span>
                             <span class="evo-chip">{% for i in range(suit.evolutionTotal) %}<span class="{{ '' if i < suit.evolutionCount else 'off' }}">★</span>{% endfor %} {{ suit.evolutionCount }}/{{ suit.evolutionTotal }}</span>
                         </div>

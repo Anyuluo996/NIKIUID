@@ -427,6 +427,23 @@ class TestAuditRegressions:
         assert parse_prefixed_command("nk抽卡8").pool_type == "limited_8"
         assert parse_prefixed_command("nk抽卡8").page == 1
 
+    def test_crown_icon_asset(self):
+        # 8 星皇冠素材: 官网静态资源 crown-rating(120x88, 带透明通道)
+        from PIL import Image
+
+        from gsuid_core.plugins.NIKIUID.NIKIUID.utils.resource.RESOURCE_PATH import TEMPLATE_PATH
+
+        root = Path(TEMPLATE_PATH).parent
+        for rel in ("images/icon/星冕.webp", "templates/images/icon/星冕.webp"):
+            path = root / rel
+            assert path.exists(), f"缺少星冕图标: {rel}"
+            with Image.open(path) as im:
+                assert im.format == "WEBP"
+                assert im.size == (120, 88)
+                assert im.mode == "RGBA"
+                alpha = im.getchannel("A")
+                assert alpha.getbbox() is not None, "星冕图标是空图"
+
     def test_invalid_page_rejected(self):
         # R2: 页码必须 >= 1(旧实现下 "0页" 会既不消费也不报错, 在 while 里空转)
         with pytest.raises(CommandParseError):

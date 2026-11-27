@@ -210,6 +210,14 @@
             margin-top: 2px;
         }
 
+        /* 星冕皇冠(120x88, 比例 1.36)按比例显示, 与五星/四星星芒并存 */
+        .spot-stars .crown-star {
+            width: 21px;
+            height: 16px;
+            vertical-align: -3px;
+            margin-left: 2px;
+        }
+
         .spot-stats {
             display: flex;
             margin-top: 12px;
@@ -450,7 +458,7 @@
                     <span class="spot-chip">SPOTLIGHT · 本期焦点</span>
                     <div class="spot-src">入手于 {{ spotlight.bigSuit or "共鸣衣橱" }}</div>
                     <div class="spot-name serif">{{ spotlight.subSuit }}</div>
-                    <div class="spot-stars">{% if spotlight.level == 8 %}星冕{% else %}{% for i in range(spotlight.level) %}★{% endfor %}{% endif %}</div>
+                    <div class="spot-stars">{% if spotlight.level == 8 %}<img src="images/icon/星冕.webp" alt="星冕" class="crown-star">{% else %}{% for i in range(spotlight.level) %}★{% endfor %}{% endif %}</div>
                     <div class="spot-stats">
                     <div class="spot-cell">
                         <div class="spot-num">{{ spotlight.totalDrawNum }}<small> 抽</small></div>

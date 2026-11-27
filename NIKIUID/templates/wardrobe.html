@@ -296,7 +296,9 @@
                         {% endif %}
                         <div class="info">
                             <div class="name">
-                                {% if suit.level == 5 %}
+                                {% if suit.level == 8 %}
+                                <img class="star-icon" src="images/icon/星冕.webp" alt="星冕">
+                                {% elif suit.level == 5 %}
                                 <img class="star-icon" src="images/icon/五星.webp" alt="5星">
                                 {% else %}
                                 <img class="star-icon" src="images/icon/四星.webp" alt="4星">
