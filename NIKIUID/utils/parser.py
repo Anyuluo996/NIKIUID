@@ -60,10 +60,13 @@ _GACHA_POOL_TOKENS: list[tuple[str, PoolType]] = [
     ("常驻4星", "limited_4"),
     ("常驻四", "limited_4"),
     ("常驻4", "limited_4"),
+    ("星冕", "limited_8"),
+    ("8星", "limited_8"),
     ("五星", "limited_5"),
     ("5星", "limited_5"),
     ("五", "limited_5"),
     ("5", "limited_5"),
+    ("8", "limited_8"),
     ("四星", "limited_4"),
     ("4星", "limited_4"),
     ("四", "limited_4"),
@@ -184,8 +187,8 @@ def should_handle_compact_gacha_message(text: str) -> bool:
 def build_gacha_parse_error_message() -> str:
     return (
         "抽卡参数无法识别，请使用：\n"
-        "nk抽卡[全][4|5|四星|五星] / nk抽卡详情 / nk抽卡页面\n"
-        "示例：nk抽卡4、nk抽卡全、nk抽卡详情第2页、nk抽卡页面"
+        "nk抽卡[全][4|5|8|四星|五星|星冕] / nk抽卡详情 / nk抽卡页面\n"
+        "示例：nk抽卡4、nk抽卡星冕、nk抽卡全、nk抽卡详情第2页、nk抽卡页面"
     )
 
 
@@ -202,25 +205,37 @@ def _parse_gacha_tail(tail: str, kind: CommandKind = "gacha") -> ParsedCommand:
 
     while remaining:
         matched = False
-        for token, (token_type, token_value) in _GACHA_TOKENS:
-            if not remaining.startswith(token):
-                continue
-
+        # 明确的页码写法(第2页 / 2页 / 页2 / p2)优先于池 token,
+        # 否则 "8页" 会被池 token "8" 抢走(既有 "5页"/"4页" 同样报错, 一并修正)
+        strict_page = re.match(r"^(?:第\d+页|\d+页|页\d+|p\d+)$", remaining)
+        if strict_page:
+            page_num = int(re.search(r"\d+", strict_page.group(0)).group(0))
+            if page_num < 1:
+                raise CommandParseError(build_gacha_parse_error_message())
+            page = page_num
+            remaining = ""
             matched = True
-            remaining = remaining[len(token) :]
 
-            if token_type == "display":
-                display_label = str(token_value)
-            elif token_type == "scope":
-                filter_mode = "all"
-            elif token_type == "pool":
-                next_pool = token_value
-                if seen_pool is not None and seen_pool != next_pool:
-                    raise CommandParseError(build_gacha_parse_error_message())
-                seen_pool = next_pool
-                pool_type = next_pool
+        if not matched:
+            for token, (token_type, token_value) in _GACHA_TOKENS:
+                if not remaining.startswith(token):
+                    continue
 
-            break
+                matched = True
+                remaining = remaining[len(token) :]
+
+                if token_type == "display":
+                    display_label = str(token_value)
+                elif token_type == "scope":
+                    filter_mode = "all"
+                elif token_type == "pool":
+                    next_pool = token_value
+                    if seen_pool is not None and seen_pool != next_pool:
+                        raise CommandParseError(build_gacha_parse_error_message())
+                    seen_pool = next_pool
+                    pool_type = next_pool
+
+                break
 
         if not matched:
             # 页码 token: p2 / 页2 / 第2页

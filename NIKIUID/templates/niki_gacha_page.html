@@ -256,6 +256,7 @@ body {
         <div class="toolbar">
             <button class="chip-btn on" data-f="all">全部</button>
             <button class="chip-btn" data-f="5">五星</button>
+            <button class="chip-btn" data-f="8">星冕</button>
             <button class="chip-btn" data-f="4">四星</button>
             <button class="chip-btn" data-f="owned">已齐套</button>
             <button class="chip-btn" data-f="missing">未齐套</button>
@@ -327,6 +328,8 @@ body {
     function totalStats() {
         var s = { total: 0, owned: 0, totalDraws: 0, collected: 0 };
         (state.data.pools || []).forEach(function (p) {
+            // 星冕分组的套装已并入限定五星, 跳过避免重复计数
+            if (p.key === 'limited_8') { return; }
             s.total += p.stats.total;
             s.owned += p.stats.owned;
             s.totalDraws += p.stats.totalDraws;
@@ -480,7 +483,7 @@ body {
                 cell.appendChild(el('span', 'ph'));
             }
             if (c.owned) {
-                cell.appendChild(el('span', 'b first', String(c.drawNumFirst)));
+                cell.appendChild(el('span', 'b first', c.gift ? '赠' : String(c.drawNumFirst)));
                 if (c.drawNumSecond > 0) {
                     cell.appendChild(el('span', 'b second', String(c.drawNumSecond)));
                 }
@@ -509,7 +512,9 @@ body {
     function matchesFilter(card) {
         var f = state.filter;
         if (f === 'all') return true;
-        if (f === '5') return card.dataset.level === '5';
+        // 五星筛选含星冕(level 8): 限定五星分组已并入星冕池, 与段头统计口径一致
+        if (f === '5') return card.dataset.level === '5' || card.dataset.level === '8';
+        if (f === '8') return card.dataset.level === '8';
         if (f === '4') return card.dataset.level === '4';
         if (f === 'owned') return card.dataset.owned === '1';
         if (f === 'missing') return card.dataset.owned === '0';

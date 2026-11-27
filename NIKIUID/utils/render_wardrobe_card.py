@@ -66,9 +66,18 @@ def _get_timestamp(suit: dict[str, Any]) -> int:
 
 
 def _matches_pool_type(suit: dict[str, Any], pool_type: PoolType | str) -> bool:
-    """根据请求的卡池类型筛选套装"""
-    expected_level = 5 if str(pool_type).endswith("_5") else 4
-    return _get_level(suit) == expected_level
+    """根据请求的卡池类型筛选套装
+
+    限定五星(含星冕 level=8): 星冕池按限定口径统计与展示
+    """
+    level = _get_level(suit)
+    pt = str(pool_type)
+    if pt == "limited_8":
+        return level == 8
+    if pt == "limited_5":
+        return level in (5, 8)
+    expected_level = 5 if pt.endswith("_5") else 4
+    return level == expected_level
 
 
 def _to_local_file_url(path: Any) -> str:
@@ -206,7 +215,9 @@ def build_wardrobe_context(
                     "image": str(cloth.get("image", "") or ""),
                     "drawNumFirst": int(cloth.get("drawNumFirst", 0) or 0),
                     "drawNumSecond": int(cloth.get("drawNumSecond", 0) or 0),
-                    "owned": int(cloth.get("drawNumFirst", 0) or 0) > 0,
+                    # 盲盒赠送件: 有所有权但抽数为 0
+                    "gift": bool(cloth.get("gift", False)),
+                    "owned": int(cloth.get("drawNumFirst", 0) or 0) > 0 or bool(cloth.get("gift", False)),
                 }
             )
 
@@ -224,6 +235,7 @@ def build_wardrobe_context(
                             "image": str(cloth.get("image", "") or ""),
                             "drawNumFirst": 0,
                             "drawNumSecond": 0,
+                            "gift": False,
                             "owned": False,
                         }
                     )
@@ -284,6 +296,7 @@ def build_wardrobe_context(
     # 卡池标签
     pool_labels = {
         "limited_5": "五星套装",
+        "limited_8": "星冕套装",
         "limited_4": "四星套装",
         "permanent_5": "常驻五星套装",
         "permanent_4": "常驻四星套装",
@@ -291,6 +304,7 @@ def build_wardrobe_context(
     pool_label = pool_labels.get(str(pool_type), "五星套装")
     pool_subtitles = {
         "limited_5": "五星限定典藏名录",
+        "limited_8": "星冕限定典藏名录",
         "limited_4": "四星限定典藏名录",
         "permanent_5": "常驻五星典藏名录",
         "permanent_4": "常驻四星典藏名录",

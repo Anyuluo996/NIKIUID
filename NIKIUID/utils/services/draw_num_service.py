@@ -16,6 +16,7 @@
 - 套装总数 = 该卡池套装数 × (五星 ? 4 : 2)(五星=初始+3进化, 四星=初始+1进化)
 - 件数 = 单件槽位里 drawNum > 0 的个数(firstSuit + secondSuit 两个槽位)
 - 每件平均 = 总共鸣数 ÷ 件数
+- 星冕池(suit level=8 / gacha rarity=8): 单件 drawNum = times_from_last_star_crown + 1
 """
 
 import re
@@ -41,11 +42,12 @@ class GachaRecord:
     """单条抽卡记录"""
 
     cloth_id: str
-    rarity: str  # "4" 或 "5"
+    rarity: str  # "4" / "5" / "8"(星冕)
     card_pool_id: str
     times_from_last_five_stars: int
     times_from_last_four_stars: int
     pool_cnt: int  # 累计抽数
+    times_from_last_star_crown: int = 0  # 星冕池(8星)专用: 距上次星冕的抽数
 
 
 @dataclass
@@ -62,10 +64,11 @@ class ClothDrawInfo:
     image: str = ""
     draw_num_first: int = 0  # 初次共鸣抽数(0=未抽到)
     draw_num_second: int = 0  # 重复共鸣抽数(0=未重抽)
+    is_gift: bool = False  # 盲盒赠送件(有所有权但不计抽数)
 
     @property
     def owned(self) -> bool:
-        return self.draw_num_first > 0
+        return self.draw_num_first > 0 or self.is_gift
 
 
 @dataclass
@@ -225,7 +228,18 @@ def parse_note_book_info_with_suit_list(
     try:
         gacha_list = note_decompressed.get("info_from_self", {}).get("gacha_list", [])
         owned_ids = {str(sid) for sid in note_decompressed.get("info_from_self", {}).get("suit_list", [])}
-        return compute_draw_info(gacha_list, suit_list, owned_suit_ids=owned_ids)
+        # 盲盒赠送件: 有所有权但无抽卡记录, 线上显示为「赠」
+        gift_ids = {
+            str(box.get("reward_item_id"))
+            for box in (note_decompressed.get("info_from_self", {}).get("cloth_random_box_list", []) or [])
+            if isinstance(box, dict) and box.get("reward_item_id")
+        }
+        return compute_draw_info(
+            gacha_list,
+            suit_list,
+            owned_suit_ids=owned_ids,
+            gift_cloth_ids=gift_ids,
+        )
     except Exception as e:
         logger.error(f"共鸣抽数计算失败: {e}")
         return None
@@ -249,20 +263,24 @@ def compute_pool_stats(
 ) -> dict[str, PoolDrawStats]:
     """计算卡池级统计(复刻前端 A()),返回 {统计键: PoolDrawStats}
 
-    统计键: limited_5 / limited_4 / permanent_5 / permanent_4。
+    统计键: limited_5(含星冕 level 8) / limited_8 / limited_4 / permanent_5 / permanent_4。
+    注意: limited_8 是 limited_5 的子集视图(同一批星冕套装), 求和统计只能取其一,
+    网页端 totalStats 已跳过 limited_8, 手账卡只读 limited_5/limited_4/permanent_5。
     口径与线上页面一致: 已集齐含进化套装, 总数 = 套装数 × (五星?4:2)。
     进 state/缓存前必须先经 serialize_pool_stats 转成纯 dict。
     """
     parsed = [_parse_suit(s) for s in suit_list]
     stats: dict[str, PoolDrawStats] = {}
 
-    for key, level, card_type in (
-        ("limited_5", 5, 2),
-        ("limited_4", 4, 2),
-        ("permanent_5", 5, 1),
-        ("permanent_4", 4, 1),
+    # limited_5 并入星冕池(level 8): 限定五星的统计与展示都包含星冕套装
+    for key, levels, card_type in (
+        ("limited_5", (5, 8), 2),
+        ("limited_8", (8,), 2),
+        ("limited_4", (4,), 2),
+        ("permanent_5", (5,), 1),
+        ("permanent_4", (4,), 1),
     ):
-        pool_suits = [p for p in parsed if p["level"] == level and p["card_type"] == card_type]
+        pool_suits = [p for p in parsed if p["level"] in levels and p["card_type"] == card_type]
         if not pool_suits:
             stats[key] = PoolDrawStats()
             continue
@@ -287,7 +305,7 @@ def compute_pool_stats(
         stats[key] = PoolDrawStats(
             pool_suits=len(pool_suits),
             collected=collected,
-            suit_total_num=len(pool_suits) * (4 if level == 5 else 2),
+            suit_total_num=sum(4 if p["level"] in (5, 8) else 2 for p in pool_suits),
             owned_clothes=owned_clothes,
             total_draw=total_draw,
             average_draw_num=avg,
@@ -358,6 +376,7 @@ def _parse_gacha_list(gacha_list: list[dict]) -> list[GachaRecord]:
             times_from_last_five_stars=int(item.get("times_from_last_five_stars", 0) or 0),
             times_from_last_four_stars=int(item.get("times_from_last_four_stars", 0) or 0),
             pool_cnt=int(item.get("pool_cnt", 0) or 0),
+            times_from_last_star_crown=int(item.get("times_from_last_star_crown", 0) or 0),
         )
         records.append(record)
     return records
@@ -383,6 +402,7 @@ def _split_two(groups: dict[str, list[GachaRecord]]) -> tuple[list[GachaRecord],
         for e in sorted(lst, key=lambda x: x.pool_cnt):
             e.times_from_last_five_stars += 1
             e.times_from_last_four_stars += 1
+            e.times_from_last_star_crown += 1
             out.append(e)
         return out
 
@@ -403,7 +423,7 @@ def _build_first_second_suits(
     pools: dict[str, dict[str, dict[str, list[GachaRecord]]]] = {}
     for pid, rarity_map in pool_rar.items():
         pools[pid] = {}
-        for rar in ("5", "4"):
+        for rar in ("5", "4", "8"):
             fs, ss = _split_two(rarity_map.get(rar, {}))
             pools[pid][rar] = {"first": fs, "second": ss}
     return pools
@@ -413,6 +433,7 @@ def compute_draw_info(
     gacha_list: list[dict],
     suit_list: list[dict],
     owned_suit_ids: set[str] | None = None,
+    gift_cloth_ids: set[str] | None = None,
 ) -> dict[str, SuitDrawInfo] | None:
     """复刻前端 P/y/B: 计算每个套装的单件共鸣明细与汇总
 
@@ -429,6 +450,7 @@ def compute_draw_info(
         return None
 
     owned = owned_suit_ids or set()
+    gift_ids = gift_cloth_ids or set()
     pools = _build_first_second_suits(gacha_list)
 
     result: dict[str, SuitDrawInfo] = {}
@@ -438,8 +460,13 @@ def compute_draw_info(
             continue
 
         lv = p["level"]
-        rar = "5" if lv == 5 else "4"
-        tk = "times_from_last_five_stars" if lv == 5 else "times_from_last_four_stars"
+        # 8 星 = 星冕池(2026-11 上线), 计数字段与五星/四星不同构
+        if lv == 8:
+            rar, tk = "8", "times_from_last_star_crown"
+        elif lv == 5:
+            rar, tk = "5", "times_from_last_five_stars"
+        else:
+            rar, tk = "4", "times_from_last_four_stars"
         side_records = pools.get(p["card_pool_id"], {}).get(rar, {})
         first_recs = {g.cloth_id: g for g in side_records.get("first", [])}
         second_recs = {g.cloth_id: g for g in side_records.get("second", [])}
@@ -458,6 +485,7 @@ def compute_draw_info(
                 image=str(cloth.get("image", "") or ""),
                 draw_num_first=(getattr(first_hit, tk, 0) if first_hit else 0) or 0,
                 draw_num_second=(getattr(second_hit, tk, 0) if second_hit else 0) or 0,
+                is_gift=(first_hit is None and second_hit is None and cloth_id in gift_ids),
             )
             cloths.append(info)
             draw_nums.extend([info.draw_num_first, info.draw_num_second])
@@ -539,6 +567,7 @@ def merge_draw_info_to_suit_card_list(
                         "image": c.image,
                         "drawNumFirst": c.draw_num_first,
                         "drawNumSecond": c.draw_num_second,
+                        "gift": c.is_gift,
                     }
                     for c in draw_info.cloths
                 ]

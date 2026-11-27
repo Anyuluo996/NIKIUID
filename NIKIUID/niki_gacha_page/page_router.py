@@ -57,11 +57,14 @@ _PAGE_CACHE = TimedCache(timeout=GACHA_PAGE_TTL, maxsize=500)
 # (cardType, level) → (key, 标签, 副标题); cardType: 1 常驻 / 2 限定
 _POOL_GROUPS: dict[tuple[int, int], tuple[str, str, str]] = {
     (2, 5): ("limited_5", "五星限定", "五星限定典藏名录"),
+    (2, 8): ("limited_8", "星冕限定", "星冕限定典藏名录"),
     (2, 4): ("limited_4", "四星限定", "四星限定典藏名录"),
     (1, 5): ("permanent_5", "常驻五星", "常驻五星典藏名录"),
     (1, 4): ("permanent_4", "常驻四星", "常驻四星典藏名录"),
 }
-_POOL_ORDER = ["limited_5", "limited_4", "permanent_5", "permanent_4"]
+_POOL_ORDER = ["limited_5", "limited_8", "limited_4", "permanent_5", "permanent_4"]
+# 分组 key -> (标题, 副标题)
+_POOL_META: dict[str, tuple[str, str]] = {key: (label, subtitle) for key, label, subtitle in _POOL_GROUPS.values()}
 
 
 # ----------------------------- payload 构建 -----------------------------
@@ -90,6 +93,7 @@ def _page_suit(suit: dict[str, Any], base_url: str) -> dict[str, Any]:
                 "image": _asset_url(str(c.get("image", "") or ""), base_url, "cloth"),
                 "drawNumFirst": int(c.get("drawNumFirst", 0) or 0),
                 "drawNumSecond": int(c.get("drawNumSecond", 0) or 0),
+                "gift": bool(c.get("gift", False)),
                 "owned": bool(c.get("owned")),
             }
         )
@@ -181,20 +185,27 @@ async def build_page_payload(
     except Exception as e:
         logger.warning(f"[niki抽卡页面] WebP 压缩失败(路由将按需转换): {e}")
 
-    # 跨星级行聚合后再按固定池序输出(限定五星→限定四星→常驻五星→常驻四星)
+    # 跨星级行聚合后再按固定池序输出(限定五星→星冕→限定四星→常驻五星→常驻四星)
     groups: dict[str, list[dict[str, Any]]] = {}
     for ctx in level_ctxs:
         for suit in ctx["clothes"]:
             kind = "permanent" if suit.get("cardType") == 1 else "limited"
-            key = f"{kind}_{suit.get('level', 5)}"
+            level = int(suit.get("level", 5) or 5)
+            # 星冕池按限定处理: level 8 恒进 limited_8, 避免 permanent_8 不在池序里被静默丢弃
+            key = "limited_8" if level == 8 else f"{kind}_{level}"
             groups.setdefault(key, []).append(_page_suit(suit, base_url))
+
+    # 限定五星并入星冕池: 星冕套装(最新)排在最前, 统计与展示都包含
+    crown = groups.get("limited_8") or []
+    if crown:
+        groups["limited_5"] = crown + (groups.get("limited_5") or [])
 
     pools: list[dict[str, Any]] = []
     for key in _POOL_ORDER:
         suits = groups.get(key)
         if not suits:
             continue
-        _, label, subtitle = _POOL_GROUPS[(1 if key.startswith("permanent") else 2, 4 if key.endswith("_4") else 5)]
+        label, subtitle = _POOL_META.get(key, ("", ""))
         pools.append(
             {
                 "key": key,

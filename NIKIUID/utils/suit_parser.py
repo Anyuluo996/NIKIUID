@@ -148,13 +148,16 @@ def parse_suit_card_list(
             # 获取大套装名称
             if is_new_format:
                 pool_type = _resolve_pool_type(card, is_new_format=True)
+                lvl = card.get("level", 5)
                 big_suit = (
-                    "常驻五星"
-                    if pool_type == "permanent" and card.get("level") == 5
+                    "星冕限定"
+                    if lvl == 8
+                    else "常驻五星"
+                    if pool_type == "permanent" and lvl == 5
                     else "常驻四星"
                     if pool_type == "permanent"
                     else "限定五星"
-                    if card.get("level") == 5
+                    if lvl == 5
                     else "限定四星"
                 )
             else:

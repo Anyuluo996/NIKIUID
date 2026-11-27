@@ -450,7 +450,7 @@
                     <span class="spot-chip">SPOTLIGHT · 本期焦点</span>
                     <div class="spot-src">入手于 {{ spotlight.bigSuit or "共鸣衣橱" }}</div>
                     <div class="spot-name serif">{{ spotlight.subSuit }}</div>
-                    <div class="spot-stars">{% for i in range(spotlight.level) %}★{% endfor %}</div>
+                    <div class="spot-stars">{% if spotlight.level == 8 %}星冕{% else %}{% for i in range(spotlight.level) %}★{% endfor %}{% endif %}</div>
                     <div class="spot-stats">
                     <div class="spot-cell">
                         <div class="spot-num">{{ spotlight.totalDrawNum }}<small> 抽</small></div>

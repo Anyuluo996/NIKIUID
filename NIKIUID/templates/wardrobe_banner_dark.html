@@ -366,6 +366,11 @@
             padding: 0 5px;
         }
 
+        .item-badge.gift {
+            background: #c6a8e8;
+            color: #241a33;
+        }
+
         .item-badge.second {
             right: auto;
             left: 1px;
@@ -439,12 +444,12 @@
                     {% endif %}
                     <div class="banner-main">
                         <div class="pool-line">
-                            <span class="limited-chip{{ ' perm' if suit.level == 4 or 'permanent' in pool_type else '' }}">{{ "PERMANENT" if "permanent" in pool_type else "LIMITED" }} {{ suit.level }}★</span>
+                            <span class="limited-chip{{ ' perm' if suit.level == 4 or 'permanent' in pool_type else '' }}">{% if suit.level == 8 %}STAR CROWN{% else %}{{ "PERMANENT" if "permanent" in pool_type else "LIMITED" }} {{ suit.level }}★{% endif %}</span>
                             <span class="pool-name">{{ suit.bigSuit }}</span>
                         </div>
                         <div class="suit-name">{{ suit.subSuit }}</div>
                         <div class="status-line">
-                            <img src="images/icon/{{ '五星' if suit.level == 5 else '四星' }}.webp" alt="" class="lv-icon">
+                            <img src="images/icon/{{ '星冕' if suit.level == 8 else ('五星' if suit.level == 5 else '四星') }}.webp" alt="" class="lv-icon">
                             <span class="collect-chip{{ ' partial' if suit.ownedClothCount < suit.cloths | length else '' }}">✓ {{ suit.ownedClothCount }}/{{ suit.cloths | length }}{% if suit.cloths | length > 0 and suit.ownedClothCount >= suit.cloths | length %} 集齐达成{% endif %}</span>
                             <span class="evo-chip">{% for i in range(suit.evolutionTotal) %}<span class="{{ '' if i < suit.evolutionCount else 'off' }}">★</span>{% endfor %} {{ suit.evolutionCount }}/{{ suit.evolutionTotal }}</span>
                         </div>
@@ -474,7 +479,7 @@
                             <div class="item-img" style="height: 44px; background: #2a2f45;"></div>
                             {% endif %}
                             {% if cloth.owned %}
-                            <span class="item-badge">{{ cloth.drawNumFirst }}</span>
+                            <span class="item-badge{{ " gift" if cloth.gift else "" }}">{{ "赠" if cloth.gift else cloth.drawNumFirst }}</span>
                             {% if cloth.drawNumSecond > 0 %}
                             <span class="item-badge second">{{ cloth.drawNumSecond }}</span>
                             {% endif %}
