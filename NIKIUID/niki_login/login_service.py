@@ -40,10 +40,11 @@ LOGIN_POLL_INTERVAL = 2.0
 
 # 外置模式下按聊天用户记录进行中的 listen(bot_id:user_id → True)。
 # 外置 auth token 是每次随机生成的,不能拿它当防重 key —— 必须按用户维度守卫,
-# 否则重复发「niki登录」会为同一用户叠多个会话和监听
-EXTERNAL_PENDING: TimedCache = TimedCache(timeout=_MAX_LOGIN_TTL_S, maxsize=128)
+# 否则重复发「niki登录」会为同一用户叠多个会话和监听。
+# maxsize 按并发登录人数上限取 1024:LRU 挤掉进行中条目会让守卫失效
+EXTERNAL_PENDING: TimedCache = TimedCache(timeout=_MAX_LOGIN_TTL_S, maxsize=1024)
 # 用户 → 进行中的外置 auth token:重复请求复用同一会话(服务端按 auth 去重),只重发链接
-EXTERNAL_AUTH: TimedCache = TimedCache(timeout=_MAX_LOGIN_TTL_S, maxsize=128)
+EXTERNAL_AUTH: TimedCache = TimedCache(timeout=_MAX_LOGIN_TTL_S, maxsize=1024)
 
 
 def _external_user_key(ev: Event) -> str:

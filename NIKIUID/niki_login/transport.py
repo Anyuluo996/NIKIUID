@@ -157,9 +157,12 @@ class _Base:
 
 class HttpPollTransport(_Base):
     async def listen(self, auth: str) -> TransportResult | None:
-        waited_s = 0.0
+        # 墙钟计账而非 sleep 累加: 服务端黑洞时单次请求挂满 START_TIMEOUT_S,
+        # 按睡眠累加会把真实等待拉长到数倍 TTL,用户超时通知严重延迟
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _login_ttl_s()
         async with httpx.AsyncClient(timeout=START_TIMEOUT_S, trust_env=False) as client:
-            while waited_s < _login_ttl_s():
+            while loop.time() < deadline:
                 ts = int(time.time())
                 params = {"ts": ts, "sig": _sign(["listen", auth, str(ts)])}
                 try:
@@ -167,7 +170,6 @@ class HttpPollTransport(_Base):
                 except httpx.HTTPError as err:
                     logger.debug(f"[NIKI-LOGIN] poll 网络错误,将重试: {err!r}")
                     await asyncio.sleep(POLL_INTERVAL_S)
-                    waited_s += POLL_INTERVAL_S
                     continue
                 if resp.status_code != 200:
                     raise TransportError(f"poll 返回 HTTP {resp.status_code}: {resp.text[:200]}")
@@ -180,7 +182,6 @@ class HttpPollTransport(_Base):
                 if terminal is not None:
                     return terminal
                 await asyncio.sleep(POLL_INTERVAL_S)
-                waited_s += POLL_INTERVAL_S
         return None
 
 
