@@ -56,8 +56,12 @@ RENDER_ASSET_CACHE_DIR = USER_DATA_PATH / "render_cache"
 
 
 def png_name_of_url(url: str) -> str:
-    """远程图标 URL → 本地 PNG 缓存文件名(与 download_blessing_icons 同规则)。"""
-    fname = url.split("/")[-1]
+    """远程图标 URL → 本地 PNG 缓存文件名(与 download_blessing_icons 同规则)。
+
+    反斜杠替换成下划线: URL 末段若被塞了 `..\\x.png` 之类的内容,
+    直接拼路径会在 Windows 上越出缓存目录。
+    """
+    fname = url.split("/")[-1].replace("\\", "_")
     if not fname.endswith(".png"):
         fname += ".png"
     return fname

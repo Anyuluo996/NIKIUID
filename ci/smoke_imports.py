@@ -22,6 +22,8 @@ MODULES = [
     "gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page.page_router",
     "gsuid_core.plugins.NIKIUID.NIKIUID.niki_help",
     "gsuid_core.plugins.NIKIUID.NIKIUID.niki_login",
+    "gsuid_core.plugins.NIKIUID.NIKIUID.niki_explore",
+    "gsuid_core.plugins.NIKIUID.NIKIUID.niki_pool",
     "gsuid_core.plugins.NIKIUID.NIKIUID.niki_refresh",
     "gsuid_core.plugins.NIKIUID.NIKIUID.niki_resources",
     "gsuid_core.plugins.NIKIUID.NIKIUID.niki_stamina",

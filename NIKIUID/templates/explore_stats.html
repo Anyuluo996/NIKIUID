@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>无限暖暖 - 探索统计</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "MiSans", "Microsoft YaHei", sans-serif;
+        }
+
+        body {
+            background: linear-gradient(180deg, #f6eed9 0%, #efe4c9 100%);
+            min-height: 100vh;
+            padding: 24px 16px;
+        }
+
+        .container {
+            width: 600px;
+            margin: 0 auto;
+        }
+
+        /* 深绿横幅(官方手账页首同款) */
+        .banner {
+            width: 100%;
+            background: linear-gradient(165deg, #5d7d64 0%, #4c6a55 70%, #46614f 100%);
+            border-radius: 18px;
+            padding: 18px 20px 16px;
+            text-align: center;
+            box-shadow: 0 5px 14px rgba(76, 106, 85, 0.35);
+            margin-bottom: 16px;
+        }
+
+        .banner .title {
+            font-size: 23px;
+            font-weight: bold;
+            color: #f6efd8;
+            letter-spacing: 7px;
+        }
+
+        .banner .title .star {
+            color: #e8c96a;
+            font-size: 14px;
+            padding: 0 10px;
+        }
+
+        .banner .sub {
+            font-size: 11px;
+            color: rgba(246, 239, 216, 0.66);
+            margin-top: 5px;
+        }
+
+        .banner .pct-line {
+            display: flex;
+            align-items: baseline;
+            justify-content: center;
+            width: 100%;
+            margin-top: 10px;
+        }
+
+        .banner .pct-line .big {
+            font-size: 32px;
+            font-weight: bold;
+            color: #e8c96a;
+            line-height: 1;
+        }
+
+        .banner .pct-line .mark {
+            font-size: 14px;
+        }
+
+        .banner .pct-line .counts {
+            font-size: 12px;
+            color: rgba(246, 239, 216, 0.72);
+            margin-left: 10px;
+        }
+
+        .banner .mega {
+            display: flex;
+            width: 440px;
+            margin: 10px auto 0;
+        }
+
+        .banner .mega .sg {
+            flex: 1;
+            height: 7px;
+            border-radius: 3px;
+            background: rgba(246, 239, 216, 0.18);
+            margin-right: 5px;
+        }
+
+        .banner .mega .sg:last-child {
+            margin-right: 0;
+        }
+
+        /* 双列地区卡片流 */
+        .columns {
+            display: flex;
+            width: 100%;
+        }
+
+        .col {
+            flex: 0 0 276px;
+            width: 276px;
+        }
+
+        .col.l {
+            margin-right: 16px;
+        }
+
+        .rcard {
+            width: 100%;
+            background: #fbf6e9;
+            border: 1px solid #d9c9a8;
+            border-radius: 13px;
+            margin-bottom: 14px;
+            overflow: hidden;
+            box-shadow: 0 3px 8px rgba(150, 130, 90, 0.16);
+        }
+
+        /* 深绿标题带(官方列表卡同款) */
+        .rhead {
+            display: flex;
+            align-items: center;
+            width: 100%;
+            background: linear-gradient(90deg, #56755c, #4c6a55);
+            padding: 6px 12px;
+        }
+
+        .rhead .idx {
+            flex: 0 0 auto;
+            font-size: 11px;
+            font-weight: bold;
+            color: rgba(246, 239, 216, 0.6);
+            margin-right: 7px;
+        }
+
+        .rhead .name {
+            flex: 1;
+            font-size: 15px;
+            font-weight: bold;
+            color: #f6efd8;
+            letter-spacing: 2px;
+        }
+
+        .rhead .pct-pill {
+            flex: 0 0 auto;
+            background: linear-gradient(180deg, #e8c96a, #cfa63e);
+            color: #fff;
+            font-size: 12px;
+            font-weight: bold;
+            padding: 2px 9px;
+            border-radius: 10px;
+        }
+
+        .rcard .body {
+            padding: 10px 12px 5px;
+        }
+
+        /* 道具行: 图标 / 名称 / 分段条 / 数字(固定像素列宽, pytakumi 不收缩子项) */
+        .row {
+            display: flex;
+            align-items: center;
+            width: 100%;
+            margin-bottom: 7px;
+        }
+
+        .ichip {
+            flex: 0 0 26px;
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            background: #fff;
+            border: 1px solid #e6d8b4;
+            text-align: center;
+            margin-right: 7px;
+        }
+
+        .ichip .ic {
+            width: 18px;
+            height: 18px;
+            margin-top: 3px;
+        }
+
+        .row .name {
+            flex: 0 0 74px;
+            width: 74px;
+            font-size: 13px;
+            color: #5a4c38;
+        }
+
+        .segs {
+            flex: 1;
+            display: flex;
+        }
+
+        .segs .sg {
+            flex: 0 0 6px;
+            width: 6px;
+            height: 10px;
+            border-radius: 2px;
+            background: #e8dfc4;
+            margin-right: 2px;
+        }
+
+        .segs .sg:last-child {
+            margin-right: 0;
+        }
+
+        .nums {
+            flex: 0 0 66px;
+            width: 66px;
+            text-align: right;
+            font-size: 11px;
+            color: #96896c;
+            padding-left: 5px;
+        }
+
+        .footer {
+            text-align: center;
+            padding: 2px 0 16px;
+            color: #a2967a;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="banner">
+            <div class="title"><span class="star">★</span>探索统计<span class="star">★</span></div>
+            <div class="sub">无限暖暖 · {{ update_time }} 更新</div>
+            {% if overall %}
+            <div class="pct-line">
+                <div class="big">{{ overall.pct }}<span class="mark">%</span></div>
+                <div class="counts">地图总进度 {{ overall.collected }}/{{ overall.total }}</div>
+            </div>
+            <div class="mega">
+                {% for s in range(20) %}
+                <div class="sg" style="{% if s < (overall.segs * 2) %}background: linear-gradient(180deg, #e8c96a, #cfa63e){% endif %}"></div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="columns">
+            {% for col in columns %}
+            <div class="col{% if loop.first %} l{% endif %}">
+                {% for region in col %}
+                <div class="rcard">
+                    <div class="rhead">
+                        <div class="idx">{{ region.index }}</div>
+                        <div class="name">{{ region.name }}</div>
+                        <div class="pct-pill">{{ region.pct }}%</div>
+                    </div>
+                    <div class="body">
+                        {% for row in region.rows %}
+                        <div class="row">
+                            <div class="ichip"><img class="ic" src="{{ row.icon }}"></div>
+                            <div class="name">{{ row.name }}</div>
+                            <div class="segs">
+                                {% for s in range(10) %}
+                                <div class="sg" style="{% if s < row.segs %}background: {{ region.accent }}{% endif %}"></div>
+                                {% endfor %}
+                            </div>
+                            <div class="nums">{{ row.counts }}</div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% endfor %}
+        </div>
+
+        <div class="footer">
+            <p>生成时间: {{ update_time }}</p>
+        </div>
+    </div>
+</body>
+</html>
