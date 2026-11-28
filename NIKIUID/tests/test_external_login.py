@@ -690,23 +690,44 @@ class TestExternalPushProtocol:
             await ep.push_page("https://x.example.com", "tok-1234567890abcdef", {})
 
     @pytest.mark.asyncio
-    async def test_upload_signs_with_gasset_scope(self, monkeypatch, tmp_path):
-        captured: dict = {}
+    async def test_upload_batches_with_gbatch_scope(self, monkeypatch, tmp_path):
+        """批量上传: 32 文件/批, sig=HMAC("gbatch|ts"), b64 编码内容入批。"""
+        import json as _json
+        import base64 as _b64
+
+        captured: list[dict] = []
 
         def handler(request: httpx.Request) -> httpx.Response:
-            captured["url"] = str(request.url)
-            captured["sig"] = request.url.params["sig"]
-            captured["ts"] = request.url.params["ts"]
-            captured["body"] = request.content
-            return httpx.Response(200, json={"ok": True})
+            body = _json.loads(request.content)
+            captured.append(body)
+            return httpx.Response(200, json={"ok": True, "stored": len(body["files"])})
 
         ep = self._mock(monkeypatch, handler)
-        f = tmp_path / "a.webp"
-        f.write_bytes(b"webp-bytes")
-        n = await ep.upload_assets("https://x.example.com", ["cloth/a.webp"], lambda key: f)
-        assert n == 1
-        assert captured["url"].startswith("https://x.example.com/niki/gacha/asset?")
-        from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import external_push as _ep
+        # 70 个文件 → 3 批(32/32/6)
+        paths = {}
+        for i in range(70):
+            f = tmp_path / f"a{i}.webp"
+            f.write_bytes(b"w" * (i + 1))
+            paths[f"cloth/a{i}.webp"] = f
 
-        assert captured["sig"] == _ep._sign(["gasset", "cloth/a.webp", str(captured["ts"])])
-        assert captured["body"] == b"webp-bytes"
+        n = await ep.upload_assets("https://x.example.com", list(paths), lambda key: paths.get(key))
+        assert n == 70
+        assert len(captured) == 3
+        for batch in captured:
+            assert batch["sig"] == ep._sign(["gbatch", str(batch["ts"])])
+            assert len(batch["files"]) <= 32
+        assert captured[0]["files"][0]["data_b64"] == _b64.b64encode(b"w").decode()
+
+    @pytest.mark.asyncio
+    async def test_upload_skips_unresolvable(self, monkeypatch, tmp_path):
+        ep = self._mock(monkeypatch, lambda req: httpx.Response(200, json={"ok": True, "stored": 1}))
+        f = tmp_path / "ok.webp"
+        f.write_bytes(b"x")
+
+        async def _no_run():  # 不应发出任何请求
+            raise AssertionError("全部不可解析不应发请求")
+
+        n = await ep.upload_assets("https://x.example.com", ["cloth/gone.webp"], lambda key: None)
+        assert n == 0
+        n2 = await ep.upload_assets("https://x.example.com", ["cloth/ok.webp"], lambda key: f)
+        assert n2 == 1

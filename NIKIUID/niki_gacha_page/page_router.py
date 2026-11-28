@@ -174,9 +174,10 @@ async def build_page_payload(
                     cloth_urls.append(cloth["image"])
     try:
         if cloth_urls:
-            await bulk_download_icons(cloth_urls, CLOTHS_DIR)
+            # 冷缓存(新实例/新池子)要拉数百张, 提高并发(默认 8 块×8 串行太保守)
+            await bulk_download_icons(cloth_urls, CLOTHS_DIR, chunk_size=16, concurrency=16)
         if suit_urls:
-            await bulk_download_icons(suit_urls, SUITS_DIR)
+            await bulk_download_icons(suit_urls, SUITS_DIR, chunk_size=16, concurrency=16)
     except Exception as e:
         logger.warning(f"[niki抽卡页面] 图标下载失败(页面将显示占位图): {e}")
 
