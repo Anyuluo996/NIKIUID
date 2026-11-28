@@ -510,42 +510,203 @@ async def test_poll_garbage_payload_raises_transport_error(monkeypatch):
         await HttpPollTransport("https://login.example.com").listen("auth-bad")
 
 
-class TestGachaUrlGuard:
-    """外置模式下抽卡页域名:未单独配置 NikiGachaUrl 时报配置指引,不发 404 链接。"""
+class TestExternalGachaPush:
+    """外置抽卡页:payload 推共享服务, 链接统一无实例前缀, 资产相对路径。"""
 
-    @pytest.mark.asyncio
-    async def test_external_mode_without_gacha_url_raises(self, monkeypatch):
-        from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import page_router
+    def _data(self, suits):
+        return {"state": {"suitCardListData": suits, "reasonaceCardData": {"ownedSuitIds": []}, "userData": {}}}
 
-        configs = {
-            "NikiGachaUrl": "",
-            "NikiLoginTransport": "sse",
-            "NikiLoginUrl": "https://login.example.com",
+    def _suit(self, suit_id):
+        import json as _json
+
+        return {
+            "suit_id": str(suit_id),
+            "level": 5,
+            "card_type": 2,
+            "card_pool_id": "2",
+            "name": [{"lang": "zh-cn", "text": f"套装{suit_id}"}],
+            "card_pool_name": [{"lang": "zh-cn", "text": f"池{suit_id}"}],
+            "preview_image": f"https://cdn.example.com/s_{suit_id}.png",
+            "card_start_timestamp": 1700000000,
+            "totalDrawNum": 139,
+            "averageDrawNum": 14.9,
+            "collectedCount": 10,
+            "evolutionCount": 2,
+            "evolutionTotal": 3,
+            "cloths": _json.dumps(
+                [
+                    {
+                        "cloth_id": f"1{suit_id}{i:02d}",
+                        "display_type": "头部",
+                        "image": f"https://cdn.example.com/c_{suit_id}_{i}.png",
+                    }
+                    for i in range(2)
+                ]
+            ),
+            "clothDetails": [
+                {
+                    "clothId": f"1{suit_id}{i:02d}",
+                    "name": "",
+                    "displayType": "头部",
+                    "image": f"https://cdn.example.com/c_{suit_id}_{i}.png",
+                    "drawNumFirst": 10,
+                    "drawNumSecond": 0,
+                }
+                for i in range(2)
+            ],
         }
-        monkeypatch.setattr(page_router.NikiConfig, "get_config", lambda k: _FakeConfig(configs[k]))
-        with pytest.raises(page_router.GachaUrlUnavailable):
-            await page_router._gacha_page_url()
 
     @pytest.mark.asyncio
-    async def test_external_mode_with_gacha_url_uses_it(self, monkeypatch):
-        from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import page_router
+    async def test_external_push_builds_uniform_link(self, monkeypatch):
+        """外置模式: 推送成功 → 链接 = {NikiLoginUrl}/niki/gacha/{token}, 资产 URL 相对路径。"""
+        from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import page_router as gpr
 
-        configs = {
-            "NikiGachaUrl": "core.example.com/",
-            "NikiLoginTransport": "sse",
-            "NikiLoginUrl": "https://login.example.com",
-        }
-        monkeypatch.setattr(page_router.NikiConfig, "get_config", lambda k: _FakeConfig(configs[k]))
-        assert await page_router._gacha_page_url() == "https://core.example.com"
+        pushed: dict = {}
+
+        async def fake_push(base_url, token, payload):
+            pushed["base"] = base_url
+            pushed["token"] = token
+            pushed["payload"] = payload
+            return ["cloth/x.webp"]
+
+        uploaded: list[str] = []
+
+        async def fake_upload(base_url, missing, resolve):
+            uploaded.extend(missing)
+            return len(missing)
+
+        monkeypatch.setattr(gpr.external_push, "push_page", fake_push)
+        monkeypatch.setattr(gpr.external_push, "upload_assets", fake_upload)
+        monkeypatch.setattr(gpr, "bulk_download_icons", lambda *a, **k: None, raising=False)
+
+        async def _noop_convert(*a, **k):
+            return True
+
+        monkeypatch.setattr(gpr, "convert_png_to_webp", _noop_convert, raising=False)
+        monkeypatch.setattr(gpr, "bulk_convert_webp", lambda *a, **k: None, raising=False)
+
+        ok, msg = await gpr._create_gacha_page_external(self._data([self._suit("201")]), None, lambda uid: None)
+        assert ok is True
+        assert pushed["base"] == "https://login.example.com"
+        assert "https://login.example.com/niki/gacha/" in msg
+        assert "/niki/gacha/" in msg
+        # 资产 URL 必须是相对路径(服务端统一供图)
+        first_pool = pushed["payload"]["pools"][0]
+        cloth = first_pool["suits"][0]["cloths"][0]
+        assert cloth["image"].startswith("/niki/gacha/asset/cloth/")
+        assert uploaded == ["cloth/x.webp"]
+        # 推送模式下不写本地 _PAGE_CACHE(页面由服务端出)
+        token = msg.split("/niki/gacha/")[1].splitlines()[0].strip()
+        assert gpr._PAGE_CACHE.get(token) is None
 
     @pytest.mark.asyncio
-    async def test_local_mode_falls_back_to_login_url(self, monkeypatch):
-        from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import page_router
+    async def test_external_push_failure_reports_unavailable(self, monkeypatch):
+        from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import page_router as gpr
+        from gsuid_core.plugins.NIKIUID.NIKIUID.niki_login.transport import TransportError as TE
 
-        async def fake_login_url():
-            return "https://core.example.com"
+        async def fail_push(base_url, token, payload):
+            raise TE("down")
 
-        monkeypatch.setattr(page_router, "_login_page_url", fake_login_url)
-        configs = {"NikiGachaUrl": "", "NikiLoginTransport": "local", "NikiLoginUrl": ""}
-        monkeypatch.setattr(page_router.NikiConfig, "get_config", lambda k: _FakeConfig(configs[k]))
-        assert await page_router._gacha_page_url() == "https://core.example.com"
+        monkeypatch.setattr(gpr.external_push, "push_page", fail_push)
+        ok, msg = await gpr._create_gacha_page_external(self._data([self._suit("202")]), None, lambda uid: None)
+        assert ok is False
+        assert "暂不可用" in msg
+
+    @pytest.mark.asyncio
+    async def test_external_push_requires_login_url(self, monkeypatch):
+        from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import page_router as gpr
+
+        async def no_push(*a, **k):
+            raise AssertionError("未配置 URL 不应推送")
+
+        monkeypatch.setattr(gpr.external_push, "push_page", no_push)
+        monkeypatch.setattr(
+            gpr.NikiConfig, "get_config", lambda k: _FakeConfig("") if k == "NikiLoginUrl" else _FakeConfig("sse")
+        )
+        ok, msg = await gpr._create_gacha_page_external(self._data([self._suit("203")]), None, lambda uid: None)
+        assert ok is False
+        assert "登录页面URL" in msg
+
+    @pytest.mark.asyncio
+    async def test_create_gacha_page_routes_external(self, monkeypatch):
+        """create_gacha_page 按 transport 分流: 外置走推送, 不碰本地缓存。"""
+        from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import page_router as gpr
+
+        called = {"external": 0}
+
+        async def fake_ext(data, info, fn):
+            called["external"] += 1
+            return True, "external"
+
+        monkeypatch.setattr(gpr, "_create_gacha_page_external", fake_ext)
+        ok, msg = await gpr.create_gacha_page(self._data([self._suit("204")]), None, lambda uid: None)
+        assert called["external"] == 1 and msg == "external"
+
+        monkeypatch.setattr(gpr.NikiConfig, "get_config", lambda k: _FakeConfig("local"))
+        ok, msg = await gpr.create_gacha_page(self._data([self._suit("205")]), None, lambda uid: None)
+        assert called["external"] == 1  # local 模式不再进外置分支
+
+
+class TestExternalPushProtocol:
+    """external_push 本体: 签名 scope 与服务端口径一致、非协议响应兜底。"""
+
+    def _mock(self, monkeypatch, handler):
+        import httpx as _httpx
+
+        real_cls = _httpx.AsyncClient
+
+        def factory(*args, **kwargs):
+            kwargs.pop("trust_env", None)
+            return real_cls(transport=_httpx.MockTransport(handler), **kwargs)
+
+        from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import external_push as ep
+
+        monkeypatch.setattr(ep.httpx, "AsyncClient", factory)
+        return ep
+
+    @pytest.mark.asyncio
+    async def test_push_signs_with_gacha_scope(self, monkeypatch):
+        captured: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            import json as _json
+
+            captured["path"] = request.url.path
+            captured["body"] = _json.loads(request.content)
+            return httpx.Response(200, json={"ok": True, "missing": ["cloth/a.webp", 1, None]})
+
+        ep = self._mock(monkeypatch, handler)
+        missing = await ep.push_page("login.example.com/", "tok-1234567890abcdef", {"pools": []})
+        assert captured["path"] == "/niki/gacha/push"
+        body = captured["body"]
+        assert body["sig"] == transport_mod._sign(["gacha", "tok-1234567890abcdef", str(body["ts"])])
+        # 非字符串元素被过滤
+        assert missing == ["cloth/a.webp"]
+
+    @pytest.mark.asyncio
+    async def test_push_rejects_non_json_response(self, monkeypatch):
+        ep = self._mock(monkeypatch, lambda req: httpx.Response(200, content=b"<html>gateway</html>"))
+        with pytest.raises(transport_mod.TransportError, match="非协议数据"):
+            await ep.push_page("https://x.example.com", "tok-1234567890abcdef", {})
+
+    @pytest.mark.asyncio
+    async def test_upload_signs_with_gasset_scope(self, monkeypatch, tmp_path):
+        captured: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured["url"] = str(request.url)
+            captured["sig"] = request.url.params["sig"]
+            captured["ts"] = request.url.params["ts"]
+            captured["body"] = request.content
+            return httpx.Response(200, json={"ok": True})
+
+        ep = self._mock(monkeypatch, handler)
+        f = tmp_path / "a.webp"
+        f.write_bytes(b"webp-bytes")
+        n = await ep.upload_assets("https://x.example.com", ["cloth/a.webp"], lambda key: f)
+        assert n == 1
+        assert captured["url"].startswith("https://x.example.com/niki/gacha/asset?")
+        from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import external_push as _ep
+
+        assert captured["sig"] == _ep._sign(["gasset", "cloth/a.webp", str(captured["ts"])])
+        assert captured["body"] == b"webp-bytes"

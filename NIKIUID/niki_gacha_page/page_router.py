@@ -20,6 +20,7 @@ ww-login /waves/gacha 协议(数据带 TTL, 资产固定路径长缓存):
 
 from __future__ import annotations
 
+import re
 import asyncio
 import secrets
 from typing import Any, Callable
@@ -32,7 +33,9 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse
 from gsuid_core.logger import logger
 from gsuid_core.web_app import app
 
+from . import external_push
 from ..utils.cache import TimedCache
+from ..niki_login.transport import TransportError
 from ..niki_config.niki_config import NikiConfig
 from ..niki_login.login_service import LoginUrlUnavailable, _login_page_url
 from ..utils.render_wardrobe_card import (
@@ -239,25 +242,86 @@ async def build_page_payload(
     }
 
 
-class GachaUrlUnavailable(Exception):
-    """外置登录模式下未单独配置抽卡页域名: 登录域名指向 niki-login 服务, 不代理抽卡页。"""
-
-
 async def _gacha_page_url() -> str:
-    """抽卡页面对外地址:优先 NikiGachaUrl,留空沿用登录页 URL。
-
-    外置登录模式下登录域名指向 niki-login 服务(不代理 /niki/gacha),
-    抽卡页仍由 Core 服务,必须单独配置 NikiGachaUrl,否则生成的链接必 404。
-    """
+    """本地模式抽卡页面对外地址:优先 NikiGachaUrl,留空沿用登录页 URL。"""
     url = str(NikiConfig.get_config("NikiGachaUrl").data).strip()
     if url:
         # 配了尾斜杠会拼出 //niki/gacha/... (路由 404),统一去掉
         url = url if url.startswith(("http://", "https://")) else f"https://{url}"
         return url.rstrip("/")
-    transport = str(NikiConfig.get_config("NikiLoginTransport").data).strip()
-    if transport not in {"", "local"}:
-        raise GachaUrlUnavailable
     return await _login_page_url()
+
+
+def _external_transport() -> bool:
+    """是否走外置 niki-login(http_poll / sse / ws)。"""
+    return str(NikiConfig.get_config("NikiLoginTransport").data).strip() not in {"", "local"}
+
+
+def _resolve_asset_file(key: str) -> Path | None:
+    """资产 key(folder/fname) → 本地文件;webp 缺失时从原图现场转换。
+
+    同步函数:由 external_push 在线程池里调用(asyncio.to_thread),
+    这里的阻塞转换不会卡事件循环。
+    """
+    folder, _, fname = key.partition("/")
+    # 纵深防御: fname 来自服务端回传的 missing 清单(网络), 拼本地路径前先校验
+    if not fname or len(fname) > 120 or not re.fullmatch(r"[\w.\-]+", fname) or ".." in fname:
+        return None
+    if folder == "cloth":
+        webp_dir, src_dir = WEBP_CLOTHS_DIR, CLOTHS_DIR
+    elif folder == "suit":
+        webp_dir, src_dir = WEBP_SUITS_DIR, SUITS_DIR
+    elif folder == "avatar":
+        uid = fname.removesuffix(".png")
+        return USER_DATA_PATH / uid / "avatar.png" if uid.isdigit() and len(uid) <= 20 else None
+    else:
+        return None
+
+    path = webp_dir / fname
+    if path.is_file():
+        return path
+    if fname.endswith(".webp"):
+        src = src_dir / (fname[:-5] + ".png")
+        if src.is_file() and convert_png_to_webp(src, path):
+            return path
+    return None
+
+
+async def _create_gacha_page_external(
+    data: dict,
+    login_info: dict | None,
+    get_user_dir_fn: Callable[[str], Any],
+) -> tuple[bool, str]:
+    """外置模式:payload 推到 niki-login,链接统一无实例前缀,多 bot 共享服务。
+
+    资产 URL 用相对路径(/niki/gacha/asset/...),由服务端磁盘缓存统一供图,
+    跨 bot 按内容文件名去重,只补传本地有而服务端缺的文件。
+    """
+    base_url = str(NikiConfig.get_config("NikiLoginUrl").data).strip()
+    if not base_url:
+        return False, "抽卡页面生成失败：外置模式下需配置「登录页面URL」(niki-login 服务地址)，请管理员填写后重试"
+
+    try:
+        payload = await build_page_payload(data, login_info, get_user_dir_fn, "")
+    except Exception as e:
+        logger.exception(f"[niki抽卡页面] 生成失败: {e}")
+        return False, "抽卡页面生成失败, 请稍后再试"
+    if payload is None:
+        return False, "暂无套装数据可展示, 请先发送 nk刷新 更新数据"
+
+    token = secrets.token_urlsafe(16)
+    try:
+        missing = await external_push.push_page(base_url, token, payload)
+        if missing:
+            uploaded = await external_push.upload_assets(base_url, missing, _resolve_asset_file)
+            logger.info(f"[niki抽卡页面] 补传资产 {uploaded}/{len(missing)} (token={token[:6]}***)")
+    except TransportError as e:
+        logger.warning(f"[niki抽卡页面] 外置推送失败: {e}")
+        return False, "抽卡页面服务暂不可用, 请稍后再试"
+
+    url = f"{base_url.rstrip('/')}/niki/gacha/{token}"
+    logger.info(f"[niki抽卡页面] 已推送 token={token[:6]}*** pools={len(payload['pools'])}")
+    return True, (f"抽卡页面已生成(10分钟内有效):\n{url}\n网页内可筛选五星/四星、展开单件明细, 并可一键生成分享图片")
 
 
 async def create_gacha_page(
@@ -265,18 +329,16 @@ async def create_gacha_page(
     login_info: dict | None,
     get_user_dir_fn: Callable[[str], Any],
 ) -> tuple[bool, str]:
-    """生成临时页面: 缓存 payload 并返回给用户的消息文本。"""
+    """生成临时页面: 外置模式推共享服务, 本地模式走 Core 路由。"""
+    if _external_transport():
+        return await _create_gacha_page_external(data, login_info, get_user_dir_fn)
+
     try:
         base_url = (await _gacha_page_url()).rstrip("/")
         payload = await build_page_payload(data, login_info, get_user_dir_fn, base_url)
     except LoginUrlUnavailable:
         # 抽卡页面和登录页共用同一个对外地址, 没配就都不生成
         return False, "抽卡页面生成失败：插件未配置「登录页面URL」，请管理员在 Core 控制台 NIKIUID 配置里填写后重试"
-    except GachaUrlUnavailable:
-        return False, (
-            "抽卡页面生成失败：当前为外置登录模式, 需在 Core 控制台 NIKIUID 配置里"
-            "单独填写「抽卡页面URL」(指向 Core 的对外域名)后重试"
-        )
     except Exception as e:
         logger.exception(f"[niki抽卡页面] 生成失败: {e}")
         return False, "抽卡页面生成失败, 请稍后再试"
