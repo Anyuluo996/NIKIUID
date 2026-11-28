@@ -20,7 +20,7 @@ ww-login /waves/gacha 协议(数据带 TTL, 资产固定路径长缓存):
 
 from __future__ import annotations
 
-import re
+import base64
 import asyncio
 import secrets
 from typing import Any, Callable
@@ -139,8 +139,15 @@ async def build_page_payload(
     login_info: dict | None,
     get_user_dir_fn: Callable[[str], Any],
     base_url: str,
+    *,
+    preheat: bool = True,
+    collect_sources: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
-    """构建网页全量数据(五星+四星, 限定+常驻)。无套装数据返回 None。"""
+    """构建网页全量数据(五星+四星, 限定+常驻)。无套装数据返回 None。
+
+    preheat=False(外置推送模式)跳过本地图标下载/转换 —— 资产由 niki-login
+    按 collect_sources 清单自拉取, bot 侧完全不碰资产文件。
+    """
     state = data.get("state", {})
     if not state.get("suitCardListData"):
         return None
@@ -162,7 +169,7 @@ async def build_page_payload(
     if not level_ctxs:
         return None
 
-    # 预热图标本地缓存(与图片渲染共用目录); 失败不阻塞, 页面用占位图兜底
+    # 图标源 URL 清单(本地预热与外置清单共用);avatar 的源不在 payload 数据里, 由 push 直传字节
     cloth_urls: list[str] = []
     suit_urls: list[str] = []
     for ctx in level_ctxs:
@@ -172,23 +179,31 @@ async def build_page_payload(
             for cloth in suit.get("cloths", []) or []:
                 if cloth.get("image"):
                     cloth_urls.append(cloth["image"])
-    try:
-        if cloth_urls:
-            # 冷缓存(新实例/新池子)要拉数百张, 提高并发(默认 8 块×8 串行太保守)
-            await bulk_download_icons(cloth_urls, CLOTHS_DIR, chunk_size=16, concurrency=16)
-        if suit_urls:
-            await bulk_download_icons(suit_urls, SUITS_DIR, chunk_size=16, concurrency=16)
-    except Exception as e:
-        logger.warning(f"[niki抽卡页面] 图标下载失败(页面将显示占位图): {e}")
+    if collect_sources is not None:
+        for u in suit_urls:
+            collect_sources[f"suit/{_asset_fname(u)}"] = u
+        for u in cloth_urls:
+            collect_sources[f"cloth/{_asset_fname(u)}"] = u
 
-    # 预转换 WebP 压缩缓存(漏掉的由资产路由按需兜底); 失败不阻塞生成
-    try:
-        await asyncio.gather(
-            bulk_convert_webp([png_name_of_url(u) for u in cloth_urls], CLOTHS_DIR, WEBP_CLOTHS_DIR),
-            bulk_convert_webp([png_name_of_url(u) for u in suit_urls], SUITS_DIR, WEBP_SUITS_DIR),
-        )
-    except Exception as e:
-        logger.warning(f"[niki抽卡页面] WebP 压缩失败(路由将按需转换): {e}")
+    if preheat:
+        # 预热图标本地缓存(与图片渲染共用目录); 失败不阻塞, 页面用占位图兜底
+        try:
+            if cloth_urls:
+                # 冷缓存(新实例/新池子)要拉数百张, 提高并发(默认 8 块×8 串行太保守)
+                await bulk_download_icons(cloth_urls, CLOTHS_DIR, chunk_size=16, concurrency=16)
+            if suit_urls:
+                await bulk_download_icons(suit_urls, SUITS_DIR, chunk_size=16, concurrency=16)
+        except Exception as e:
+            logger.warning(f"[niki抽卡页面] 图标下载失败(页面将显示占位图): {e}")
+
+        # 预转换 WebP 压缩缓存(漏掉的由资产路由按需兜底); 失败不阻塞生成
+        try:
+            await asyncio.gather(
+                bulk_convert_webp([png_name_of_url(u) for u in cloth_urls], CLOTHS_DIR, WEBP_CLOTHS_DIR),
+                bulk_convert_webp([png_name_of_url(u) for u in suit_urls], SUITS_DIR, WEBP_SUITS_DIR),
+            )
+        except Exception as e:
+            logger.warning(f"[niki抽卡页面] WebP 压缩失败(路由将按需转换): {e}")
 
     # 跨星级行聚合后再按固定池序输出(限定五星→星冕→限定四星→常驻五星→常驻四星)
     groups: dict[str, list[dict[str, Any]]] = {}
@@ -258,67 +273,47 @@ def _external_transport() -> bool:
     return str(NikiConfig.get_config("NikiLoginTransport").data).strip() not in {"", "local"}
 
 
-def _resolve_asset_file(key: str) -> Path | None:
-    """资产 key(folder/fname) → 本地文件;webp 缺失时从原图现场转换。
-
-    同步函数:由 external_push 在线程池里调用(asyncio.to_thread),
-    这里的阻塞转换不会卡事件循环。
-    """
-    folder, _, fname = key.partition("/")
-    # 纵深防御: fname 来自服务端回传的 missing 清单(网络), 拼本地路径前先校验
-    if not fname or len(fname) > 120 or not re.fullmatch(r"[\w.\-]+", fname) or ".." in fname:
-        return None
-    if folder == "cloth":
-        webp_dir, src_dir = WEBP_CLOTHS_DIR, CLOTHS_DIR
-    elif folder == "suit":
-        webp_dir, src_dir = WEBP_SUITS_DIR, SUITS_DIR
-    elif folder == "avatar":
-        uid = fname.removesuffix(".png")
-        return USER_DATA_PATH / uid / "avatar.png" if uid.isdigit() and len(uid) <= 20 else None
-    else:
-        return None
-
-    path = webp_dir / fname
-    if path.is_file():
-        return path
-    if fname.endswith(".webp"):
-        src = src_dir / (fname[:-5] + ".png")
-        if src.is_file() and convert_png_to_webp(src, path):
-            return path
-    return None
-
-
 async def _create_gacha_page_external(
     data: dict,
     login_info: dict | None,
     get_user_dir_fn: Callable[[str], Any],
 ) -> tuple[bool, str]:
-    """外置模式:payload 推到 niki-login,链接统一无实例前缀,多 bot 共享服务。
+    """外置模式:payload + 资产清单 + 头像推给 niki-login,链接统一无实例前缀。
 
-    资产 URL 用相对路径(/niki/gacha/asset/...),由服务端磁盘缓存统一供图,
-    跨 bot 按内容文件名去重,只补传本地有而服务端缺的文件。
+    bot 侧不下载/转换/上传任何资产文件:payload 用相对资产 URL,
+    清单(key → 官方 CDN 源 URL)随 push 带上,缺失项由服务端后台自拉取转 webp。
     """
     base_url = str(NikiConfig.get_config("NikiLoginUrl").data).strip()
     if not base_url:
         return False, "抽卡页面生成失败：外置模式下需配置「登录页面URL」(niki-login 服务地址)，请管理员填写后重试"
 
+    sources: dict[str, str] = {}
     try:
-        payload = await build_page_payload(data, login_info, get_user_dir_fn, "")
+        payload = await build_page_payload(
+            data, login_info, get_user_dir_fn, "", preheat=False, collect_sources=sources
+        )
     except Exception as e:
         logger.exception(f"[niki抽卡页面] 生成失败: {e}")
         return False, "抽卡页面生成失败, 请稍后再试"
     if payload is None:
         return False, "暂无套装数据可展示, 请先发送 nk刷新 更新数据"
 
+    # 头像: 用户数据目录里的单个小文件, 直传字节(服务端无从拉取)
+    avatar_b64 = ""
+    uid = str((payload.get("base", {}) or {}).get("uid", "") or "")
+    if uid.isdigit():
+        avatar_file = USER_DATA_PATH / uid / "avatar.png"
+        if avatar_file.is_file():
+            avatar_b64 = base64.b64encode(await asyncio.to_thread(avatar_file.read_bytes)).decode()
+
     token = secrets.token_urlsafe(16)
     try:
-        missing = await external_push.push_page(base_url, token, payload)
-        if missing:
-            uploaded = await external_push.upload_assets(base_url, missing, _resolve_asset_file)
-            logger.info(f"[niki抽卡页面] 补传资产 {uploaded}/{len(missing)} (token={token[:6]}***)")
+        pull_queued = await external_push.push_page(base_url, token, payload, sources=sources, avatar_b64=avatar_b64)
     except TransportError as e:
         logger.warning(f"[niki抽卡页面] 外置推送失败: {e}")
         return False, "抽卡页面服务暂不可用, 请稍后再试"
+    if pull_queued:
+        logger.info(f"[niki抽卡页面] 服务端待自拉取资产 {pull_queued} 个(token={token[:6]}***)")
 
     url = f"{base_url.rstrip('/')}/niki/gacha/{token}"
     logger.info(f"[niki抽卡页面] 已推送 token={token[:6]}*** pools={len(payload['pools'])}")

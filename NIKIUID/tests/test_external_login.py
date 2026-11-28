@@ -558,43 +558,37 @@ class TestExternalGachaPush:
 
     @pytest.mark.asyncio
     async def test_external_push_builds_uniform_link(self, monkeypatch):
-        """外置模式: 推送成功 → 链接 = {NikiLoginUrl}/niki/gacha/{token}, 资产 URL 相对路径。"""
+        """外置模式: 推送成功 → 链接 = {NikiLoginUrl}/niki/gacha/{token},
+        payload 资产相对路径 + 资产清单(key→CDN 源 URL)随推带上, 不做本地上传/预热。"""
         from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import page_router as gpr
 
         pushed: dict = {}
 
-        async def fake_push(base_url, token, payload):
+        async def fake_push(base_url, token, payload, *, sources=None, avatar_b64=""):
             pushed["base"] = base_url
             pushed["token"] = token
             pushed["payload"] = payload
-            return ["cloth/x.webp"]
+            pushed["sources"] = sources
+            pushed["avatar_b64"] = avatar_b64
+            return 2  # pull_queued
 
-        uploaded: list[str] = []
-
-        async def fake_upload(base_url, missing, resolve):
-            uploaded.extend(missing)
-            return len(missing)
+        async def _no_download(*a, **k):
+            raise AssertionError("外置模式不应本地图标下载")
 
         monkeypatch.setattr(gpr.external_push, "push_page", fake_push)
-        monkeypatch.setattr(gpr.external_push, "upload_assets", fake_upload)
-        monkeypatch.setattr(gpr, "bulk_download_icons", lambda *a, **k: None, raising=False)
-
-        async def _noop_convert(*a, **k):
-            return True
-
-        monkeypatch.setattr(gpr, "convert_png_to_webp", _noop_convert, raising=False)
-        monkeypatch.setattr(gpr, "bulk_convert_webp", lambda *a, **k: None, raising=False)
+        monkeypatch.setattr(gpr, "bulk_download_icons", _no_download, raising=False)
 
         ok, msg = await gpr._create_gacha_page_external(self._data([self._suit("201")]), None, lambda uid: None)
         assert ok is True
         assert pushed["base"] == "https://login.example.com"
         assert "https://login.example.com/niki/gacha/" in msg
-        assert "/niki/gacha/" in msg
-        # 资产 URL 必须是相对路径(服务端统一供图)
         first_pool = pushed["payload"]["pools"][0]
         cloth = first_pool["suits"][0]["cloths"][0]
         assert cloth["image"].startswith("/niki/gacha/asset/cloth/")
-        assert uploaded == ["cloth/x.webp"]
+        # 清单: key → 官方 CDN 源 URL(suit+cloth)
+        assert pushed["sources"]["suit/s_201.webp"] == "https://cdn.example.com/s_201.png"
+        assert pushed["sources"]["cloth/c_201_0.webp"] == "https://cdn.example.com/c_201_0.png"
+        assert pushed["avatar_b64"] == ""  # 无头像文件时为空
         # 推送模式下不写本地 _PAGE_CACHE(页面由服务端出)
         token = msg.split("/niki/gacha/")[1].splitlines()[0].strip()
         assert gpr._PAGE_CACHE.get(token) is None
@@ -604,7 +598,7 @@ class TestExternalGachaPush:
         from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import page_router as gpr
         from gsuid_core.plugins.NIKIUID.NIKIUID.niki_login.transport import TransportError as TE
 
-        async def fail_push(base_url, token, payload):
+        async def fail_push(base_url, token, payload, **kwargs):
             raise TE("down")
 
         monkeypatch.setattr(gpr.external_push, "push_page", fail_push)
@@ -673,61 +667,25 @@ class TestExternalPushProtocol:
 
             captured["path"] = request.url.path
             captured["body"] = _json.loads(request.content)
-            return httpx.Response(200, json={"ok": True, "missing": ["cloth/a.webp", 1, None]})
+            return httpx.Response(200, json={"ok": True, "pull_queued": 3})
 
         ep = self._mock(monkeypatch, handler)
-        missing = await ep.push_page("login.example.com/", "tok-1234567890abcdef", {"pools": []})
+        queued = await ep.push_page(
+            "login.example.com/",
+            "tok-1234567890abcdef",
+            {"pools": []},
+            sources={"cloth/a.webp": "https://webstatic.papegames.com/a.png"},
+            avatar_b64="YQ==",
+        )
         assert captured["path"] == "/niki/gacha/push"
         body = captured["body"]
         assert body["sig"] == transport_mod._sign(["gacha", "tok-1234567890abcdef", str(body["ts"])])
-        # 非字符串元素被过滤
-        assert missing == ["cloth/a.webp"]
+        assert body["assets"] == {"cloth/a.webp": "https://webstatic.papegames.com/a.png"}
+        assert body["avatar_b64"] == "YQ=="
+        assert queued == 3
 
     @pytest.mark.asyncio
     async def test_push_rejects_non_json_response(self, monkeypatch):
         ep = self._mock(monkeypatch, lambda req: httpx.Response(200, content=b"<html>gateway</html>"))
         with pytest.raises(transport_mod.TransportError, match="非协议数据"):
             await ep.push_page("https://x.example.com", "tok-1234567890abcdef", {})
-
-    @pytest.mark.asyncio
-    async def test_upload_batches_with_gbatch_scope(self, monkeypatch, tmp_path):
-        """批量上传: 32 文件/批, sig=HMAC("gbatch|ts"), b64 编码内容入批。"""
-        import json as _json
-        import base64 as _b64
-
-        captured: list[dict] = []
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            body = _json.loads(request.content)
-            captured.append(body)
-            return httpx.Response(200, json={"ok": True, "stored": len(body["files"])})
-
-        ep = self._mock(monkeypatch, handler)
-        # 70 个文件 → 3 批(32/32/6)
-        paths = {}
-        for i in range(70):
-            f = tmp_path / f"a{i}.webp"
-            f.write_bytes(b"w" * (i + 1))
-            paths[f"cloth/a{i}.webp"] = f
-
-        n = await ep.upload_assets("https://x.example.com", list(paths), lambda key: paths.get(key))
-        assert n == 70
-        assert len(captured) == 3
-        for batch in captured:
-            assert batch["sig"] == ep._sign(["gbatch", str(batch["ts"])])
-            assert len(batch["files"]) <= 32
-        assert captured[0]["files"][0]["data_b64"] == _b64.b64encode(b"w").decode()
-
-    @pytest.mark.asyncio
-    async def test_upload_skips_unresolvable(self, monkeypatch, tmp_path):
-        ep = self._mock(monkeypatch, lambda req: httpx.Response(200, json={"ok": True, "stored": 1}))
-        f = tmp_path / "ok.webp"
-        f.write_bytes(b"x")
-
-        async def _no_run():  # 不应发出任何请求
-            raise AssertionError("全部不可解析不应发请求")
-
-        n = await ep.upload_assets("https://x.example.com", ["cloth/gone.webp"], lambda key: None)
-        assert n == 0
-        n2 = await ep.upload_assets("https://x.example.com", ["cloth/ok.webp"], lambda key: f)
-        assert n2 == 1
