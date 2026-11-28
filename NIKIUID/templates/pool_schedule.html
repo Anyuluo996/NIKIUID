@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>无限暖暖 - 共鸣卡池日程</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "MiSans", "Microsoft YaHei", sans-serif;
+        }
+
+        body {
+            background: linear-gradient(180deg, #e8f0fa 0%, #f6eef5 50%, #e9f3ee 100%);
+            min-height: 100vh;
+            padding: 30px 20px;
+        }
+
+        .container {
+            width: 600px;
+            margin: 0 auto;
+        }
+
+        .card {
+            background-color: rgba(253, 250, 243, 0.94);
+            border-radius: 24px;
+            padding: 20px;
+            box-shadow: 0 4px 16px rgba(160, 145, 130, 0.25);
+            margin-bottom: 16px;
+        }
+
+        .page-header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .page-header h1 {
+            font-size: 26px;
+            color: #fff;
+            font-weight: bold;
+            text-shadow: 0 2px 6px rgba(0,0,0,0.5);
+        }
+
+        .page-header .subtitle {
+            font-size: 14px;
+            color: rgba(255,255,255,0.9);
+            margin-top: 5px;
+            text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+        }
+
+        /* 分区标题 */
+        .section-title {
+            display: flex;
+            align-items: center;
+            width: 100%;
+            margin-bottom: 12px;
+        }
+
+        .section-title .bar {
+            flex: 0 0 5px;
+            width: 5px;
+            height: 16px;
+            border-radius: 3px;
+            background: #f3a9c8;
+            margin-right: 8px;
+        }
+
+        .section-title .text {
+            flex: 1;
+            font-size: 16px;
+            font-weight: bold;
+            color: #3e4d63;
+        }
+
+        .section-title .count {
+            flex: 0 0 auto;
+            font-size: 12px;
+            color: #8f9cb0;
+        }
+
+        /* 进行中的卡池: 左缩略图列 / 中信息 / 右倒计时(固定像素列宽, pytakumi 不收缩子项) */
+        .pool-row {
+            display: flex;
+            align-items: center;
+            width: 100%;
+        }
+
+        .thumb-col {
+            flex: 0 0 76px;
+            width: 76px;
+        }
+
+        .suit-thumb {
+            display: block;
+            width: 76px;
+            height: 76px;
+            border-radius: 16px;
+            border: 2px solid #dfe8f3;
+            background: #eef3fa;
+            margin-bottom: 6px;
+        }
+
+        .thumb-empty {
+            width: 76px;
+            height: 76px;
+            border-radius: 16px;
+            border: 2px solid #dfe8f3;
+            background: #eef3fa;
+            margin-bottom: 6px;
+        }
+
+        .pool-info {
+            flex: 1;
+            min-width: 0;
+            padding-left: 14px;
+        }
+
+        .pool-name {
+            font-size: 19px;
+            font-weight: bold;
+            color: #3e4d63;
+            margin-bottom: 6px;
+        }
+
+        .suit-line {
+            display: flex;
+            align-items: center;
+            width: 100%;
+            margin-bottom: 5px;
+        }
+
+        .tag {
+            flex: 0 0 44px;
+            width: 44px;
+            text-align: center;
+            font-size: 11px;
+            font-weight: bold;
+            padding: 3px 0;
+            border-radius: 9px;
+            margin-right: 8px;
+        }
+
+        .tag-8 {
+            background: linear-gradient(90deg, #ffe9c7, #ffd1e8);
+            color: #b0567f;
+        }
+
+        .tag-5 {
+            background: #fff1c9;
+            color: #b07a12;
+        }
+
+        .tag-4 {
+            background: #ece4ff;
+            color: #6f5bb0;
+        }
+
+        .suit-name {
+            flex: 1;
+            font-size: 15px;
+            color: #4a5f7d;
+        }
+
+        .pool-time {
+            font-size: 12px;
+            color: #8f9cb0;
+            margin-top: 2px;
+        }
+
+        .pool-count {
+            flex: 0 0 132px;
+            width: 132px;
+            text-align: right;
+            padding-left: 8px;
+        }
+
+        .countdown {
+            font-size: 17px;
+            font-weight: bold;
+            color: #4a5f7d;
+        }
+
+        .countdown.urgent {
+            color: #d4558a;
+        }
+
+        .count-label {
+            font-size: 11px;
+            color: #8f9cb0;
+            margin-top: 2px;
+        }
+
+        .pool-divider {
+            width: 100%;
+            height: 1px;
+            background: #ece6dc;
+            margin: 14px 0;
+        }
+
+        /* 文字行(即将开启 / 常驻 / 最近结束) */
+        .line {
+            display: flex;
+            align-items: center;
+            width: 100%;
+            margin-bottom: 6px;
+        }
+
+        .line-name {
+            flex: 1;
+            font-size: 15px;
+            font-weight: bold;
+            color: #3e4d63;
+        }
+
+        .line-meta {
+            flex: 0 0 auto;
+            font-size: 12px;
+            color: #8f9cb0;
+            padding-left: 10px;
+        }
+
+        .line-sub {
+            width: 100%;
+            font-size: 12px;
+            color: #8f9cb0;
+            margin-bottom: 10px;
+        }
+
+        .empty-tip {
+            width: 100%;
+            text-align: center;
+            font-size: 15px;
+            color: #8f9cb0;
+            padding: 10px 0;
+        }
+
+        .stale-tip {
+            width: 100%;
+            text-align: center;
+            font-size: 12px;
+            color: #d4558a;
+            margin-bottom: 12px;
+        }
+
+        .footer {
+            text-align: center;
+            padding: 6px 0 20px;
+            color: #a69f95;
+            font-size: 12px;
+        }
+
+        .footer .hint {
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="page-header">
+            <h1>共鸣卡池日程</h1>
+            <div class="subtitle">无限暖暖 · {{ fetched_time }} 更新</div>
+        </div>
+
+        {% if stale %}
+        <div class="stale-tip">卡池数据暂时拉取失败, 以下为上次缓存, 可能已过期</div>
+        {% endif %}
+
+        <!-- 进行中 -->
+        <div class="card">
+            <div class="section-title">
+                <div class="bar"></div>
+                <div class="text">进行中</div>
+                <div class="count">{{ open | length }} 个卡池</div>
+            </div>
+            {% if open %}
+            {% for pool in open %}
+            {% if not loop.first %}<div class="pool-divider"></div>{% endif %}
+            <div class="pool-row">
+                <div class="thumb-col">
+                    {% for suit in pool.suits %}
+                    {% if suit.preview %}
+                    <img src="{{ suit.preview }}" alt="{{ suit.name }}" class="suit-thumb">
+                    {% else %}
+                    <div class="thumb-empty"></div>
+                    {% endif %}
+                    {% endfor %}
+                </div>
+                <div class="pool-info">
+                    <div class="pool-name">{{ pool.name }}</div>
+                    {% for suit in pool.suits %}
+                    <div class="suit-line">
+                        <span class="tag tag-{{ suit.level }}">{{ suit.level_label }}</span>
+                        <span class="suit-name">{{ suit.name }}</span>
+                    </div>
+                    {% endfor %}
+                    <div class="pool-time">{{ pool.time_range }}</div>
+                </div>
+                <div class="pool-count">
+                    <div class="countdown{% if pool.urgent %} urgent{% endif %}">{{ pool.countdown }}</div>
+                    <div class="count-label">后结束</div>
+                </div>
+            </div>
+            {% endfor %}
+            {% else %}
+            <div class="empty-tip">当前没有开放的限定卡池</div>
+            {% endif %}
+        </div>
+
+        <!-- 即将开启 -->
+        {% if upcoming %}
+        <div class="card">
+            <div class="section-title">
+                <div class="bar"></div>
+                <div class="text">即将开启</div>
+            </div>
+            {% for pool in upcoming %}
+            <div class="line">
+                <div class="line-name">{{ pool.name }}</div>
+                <div class="line-meta">{{ pool.countdown }}后开启</div>
+            </div>
+            <div class="line-sub">{{ pool.suits_text }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- 常驻 -->
+        {% if permanent %}
+        <div class="card">
+            <div class="section-title">
+                <div class="bar"></div>
+                <div class="text">常驻</div>
+            </div>
+            {% for pool in permanent %}
+            <div class="line">
+                <div class="line-name">{{ pool.name }}</div>
+                <div class="line-meta">{{ pool.suit_count }} 套 · 永久开放</div>
+            </div>
+            <div class="line-sub">{{ pool.suits_text }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- 最近结束 -->
+        {% if recent %}
+        <div class="card">
+            <div class="section-title">
+                <div class="bar"></div>
+                <div class="text">最近结束</div>
+                <div class="count">{{ ended_total }} 期</div>
+            </div>
+            {% for pool in recent %}
+            <div class="line">
+                <div class="line-name">{{ pool.name }}</div>
+                <div class="line-meta">{{ pool.date_range }}</div>
+            </div>
+            <div class="line-sub">{{ pool.suits_text }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="footer">
+            <p>数据来源: 奇想手账 | 生成时间: {{ update_time }}</p>
+            <p class="hint">{{ prefix }}卡池 往期 查看历史卡池</p>
+        </div>
+    </div>
+</body>
+</html>
