@@ -266,7 +266,20 @@
             font-size: 12px;
             font-weight: bold;
             color: #e9c787;
-            letter-spacing: 1px;
+            letter-spacing: 0.5px;
+        }
+
+        .evo-chip.max {
+            background: rgba(233, 199, 135, 0.16);
+            border: 1px solid rgba(233, 199, 135, 0.65);
+            color: #f5d78f;
+            border-radius: 999px;
+            padding: 1px 10px;
+        }
+
+        .evo-chip.zero {
+            color: #7c81a0;
+            font-weight: normal;
         }
 
         .evo-chip .off {
@@ -458,7 +471,11 @@
                         <div class="status-line">
                             <img src="images/icon/{{ '星冕' if suit.level == 8 else ('五星' if suit.level == 5 else '四星') }}.webp" alt="" class="lv-icon{% if suit.level == 8 %} crown{% endif %}">
                             <span class="collect-chip{{ ' partial' if suit.ownedClothCount < suit.cloths | length else '' }}">✓ {{ suit.ownedClothCount }}/{{ suit.cloths | length }}{% if suit.cloths | length > 0 and suit.ownedClothCount >= suit.cloths | length %} 集齐达成{% endif %}</span>
-                            <span class="evo-chip">{% for i in range(suit.evolutionTotal) %}<span class="{{ '' if i < suit.evolutionCount else 'off' }}">★</span>{% endfor %} {{ suit.evolutionCount }}/{{ suit.evolutionTotal }}</span>
+                            {% set evo_total = suit.evolutionTotal or 0 %}
+                            {% set evo_count = suit.evolutionCount or 0 %}
+                            {% if evo_total > 0 %}
+                            <span class="evo-chip{{ ' max' if evo_count >= evo_total else (' zero' if evo_count <= 0 else '') }}">{% for i in range(evo_total) %}<span class="{{ '' if i < evo_count else 'off' }}">★</span>{% endfor %} {{ evo_count }}次进化</span>
+                            {% endif %}
                         </div>
                     </div>
                     <div class="banner-right">

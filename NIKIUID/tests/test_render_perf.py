@@ -156,3 +156,8 @@ class TestRenderCacheKey:
         base = self._key(self._ctx())
         assert self._key(self._ctx(role_id="999999999")) != base
         assert self._key(self._ctx(avatar_path="file:///y/avatar.png")) != base
+
+    def test_evolution_stats_change_changes_key(self):
+        base = self._key(self._ctx())
+        assert self._key(self._ctx(total_evolutions=3, max_evolutions=9)) != base
+        assert self._key(self._ctx(clothes=[{"subSuit": "初雪", "totalDrawNum": 80, "evolutionCount": 2}])) != base

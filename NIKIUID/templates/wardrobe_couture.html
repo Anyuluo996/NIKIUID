@@ -87,6 +87,7 @@
         }
 
         .avatar {
+            flex: 0 0 auto;
             width: 50px;
             height: 50px;
             border-radius: 50%;
@@ -97,6 +98,8 @@
             flex: 1;
             min-width: 0;
             padding-left: 12px;
+            padding-right: 10px;
+            overflow: hidden;
         }
 
         .who-tag {
@@ -111,6 +114,8 @@
             font-weight: bold;
             color: #2e2a22;
             margin-top: 2px;
+            overflow-wrap: break-word;
+            word-break: break-all;
         }
 
         .who-meta {
@@ -126,7 +131,7 @@
         }
 
         .cs-cell {
-            padding: 0 16px;
+            padding: 0 12px;
             border-left: 1px solid #d3c8aa;
         }
 
@@ -203,11 +208,46 @@
             line-height: 36px;
         }
 
+        .spot-subrow {
+            display: flex;
+            align-items: center;
+            margin-top: 4px;
+        }
+
         .spot-stars {
             font-size: 14px;
             color: #c9a34e;
             letter-spacing: 4px;
-            margin-top: 2px;
+        }
+
+        .spot-evo {
+            display: inline-block;
+            margin-left: 10px;
+            font-size: 11px;
+            font-weight: bold;
+            letter-spacing: 1px;
+            border-radius: 999px;
+            padding: 2px 10px;
+            line-height: 16px;
+        }
+
+        .spot-evo.max {
+            background: #f3e4bd;
+            border: 1px solid #d4af5a;
+            color: #8a6116;
+        }
+
+        .spot-evo.on {
+            background: #f5eedb;
+            border: 1px solid #dcc796;
+            color: #8e6c2a;
+        }
+
+        .spot-evo.zero {
+            background: #f1ece0;
+            border: 1px solid #dfd7c2;
+            color: #9e9176;
+            font-weight: normal;
         }
 
         /* 星冕皇冠(120x88, 比例 1.36)按比例显示, 与五星/四星星芒并存 */
@@ -305,6 +345,8 @@
             border-radius: 12px;
             padding: 10px 8px 8px;
             text-align: center;
+            display: flex;
+            flex-direction: column;
         }
 
         .g-card:last-child {
@@ -337,14 +379,49 @@
             font-size: 10px;
             color: #a5967f;
             margin-top: 2px;
+            margin-bottom: 6px;
             line-height: 13px;
+        }
+
+        .g-evo {
+            margin-bottom: 8px;
+            text-align: center;
+        }
+
+        .g-evo-pill {
+            display: inline-block;
+            font-size: 10px;
+            font-weight: bold;
+            letter-spacing: 0.5px;
+            border-radius: 999px;
+            padding: 1px 8px;
+            line-height: 15px;
+        }
+
+        .g-evo-pill.max {
+            background: #f3e4bd;
+            border: 1px solid #d4af5a;
+            color: #8a6116;
+        }
+
+        .g-evo-pill.on {
+            background: #f6efe0;
+            border: 1px solid #dfd0a8;
+            color: #8e6c2a;
+        }
+
+        .g-evo-pill.zero {
+            background: transparent;
+            border: 1px solid transparent;
+            color: #b0a388;
+            font-weight: normal;
         }
 
         .g-meta {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-top: 8px;
+            margin-top: auto;
             padding-top: 7px;
             border-top: 1px dotted #e0d6ba;
         }
@@ -444,6 +521,10 @@
                     <div class="cs-num">{{ avg_draw }}</div>
                     <div class="cs-label">单件均耗抽数</div>
                 </div>
+                <div class="cs-cell">
+                    <div class="cs-num">{{ total_evolutions }}<small> / {{ max_evolutions }}</small></div>
+                    <div class="cs-label">累计进化</div>
+                </div>
             </div>
         </div>
 
@@ -458,7 +539,14 @@
                     <span class="spot-chip">SPOTLIGHT · 本期焦点</span>
                     <div class="spot-src">入手于 {{ spotlight.bigSuit or "共鸣衣橱" }}</div>
                     <div class="spot-name serif">{{ spotlight.subSuit }}</div>
-                    <div class="spot-stars">{% if spotlight.level == 8 %}<img src="images/icon/星冕.webp" alt="星冕" class="crown-star">{% else %}{% for i in range(spotlight.level) %}★{% endfor %}{% endif %}</div>
+                    <div class="spot-subrow">
+                        <div class="spot-stars">{% if spotlight.level == 8 %}<img src="images/icon/星冕.webp" alt="星冕" class="crown-star">{% else %}{% for i in range(spotlight.level) %}★{% endfor %}{% endif %}</div>
+                        {% set spot_evo_total = spotlight.evolutionTotal or 0 %}
+                        {% set spot_evo_count = spotlight.evolutionCount or 0 %}
+                        {% if spot_evo_total > 0 %}
+                        <span class="spot-evo{{ ' max' if spot_evo_count >= spot_evo_total else (' on' if spot_evo_count > 0 else ' zero') }}">{% for i in range(spot_evo_total) %}{{ '★' if i < spot_evo_count else '☆' }}{% endfor %} {{ spot_evo_count }}次进化</span>
+                        {% endif %}
+                    </div>
                     <div class="spot-stats">
                     <div class="spot-cell">
                         <div class="spot-num">{{ spotlight.totalDrawNum }}<small> 抽</small></div>
@@ -502,6 +590,13 @@
                 {% endif %}
                 <div class="g-name">{{ suit.subSuit }}</div>
                 <div class="g-src">{{ suit.bigSuit }}</div>
+                {% set evo_total = suit.evolutionTotal or 0 %}
+                {% set evo_count = suit.evolutionCount or 0 %}
+                {% if evo_total > 0 %}
+                <div class="g-evo">
+                    <span class="g-evo-pill{{ ' max' if evo_count >= evo_total else (' on' if evo_count > 0 else ' zero') }}">{% for i in range(evo_total) %}{{ '★' if i < evo_count else '☆' }}{% endfor %} {{ evo_count }}次进化</span>
+                </div>
+                {% endif %}
                 <div class="g-meta">
                     <span class="g-draws">{{ suit.totalDrawNum }} <small>抽</small></span>
                     {% if suit.cloths | length > 0 and suit.ownedClothCount >= suit.cloths | length %}

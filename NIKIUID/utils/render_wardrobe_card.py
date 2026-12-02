@@ -92,6 +92,45 @@ def _matches_pool_type(suit: dict[str, Any], pool_type: PoolType | str) -> bool:
     return level == expected_level
 
 
+def _safe_int(val: Any) -> int:
+    """宽松转 int, 脏数据(非数值字符串/容器)回落 0。"""
+    try:
+        return int(val or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _resolve_evolution_counts(suit: dict[str, Any], owned_set: set[str]) -> tuple[int, int]:
+    """解析套装的 (已进化次数, 可进化总数)。
+
+    优先复用刷新阶段合并进 suit 的 evolutionCount / evolutionTotal;
+    若旧缓存或未抽到的套装缺少该字段(evolutionTotal == 0), 直接从
+    evolutions1/2/3 与 owned_set 现场兜底计算, 避免显示 0/0。
+    计数恒被钳位到 [0, total], 脏缓存不会渲染出负数或越界星标。
+    """
+    evo_total = _safe_int(suit.get("evolutionTotal"))
+    if evo_total > 0:
+        evo_count = _safe_int(suit.get("evolutionCount"))
+        return max(0, min(evo_count, evo_total)), evo_total
+
+    evo_ids: list[str] = []
+    for key in ("evolutions1", "evolutions2", "evolutions3"):
+        raw = suit.get(key)
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except Exception:
+                raw = None
+        if isinstance(raw, dict) and raw.get("evolution_suit_id"):
+            evo_ids.append(str(raw["evolution_suit_id"]))
+
+    # 去重: 脏数据里同一进化 id 重复出现会把计数算超 total
+    evo_ids = list(dict.fromkeys(evo_ids))
+    if not evo_ids:
+        return 0, 0
+    return sum(1 for eid in evo_ids if eid in owned_set), len(evo_ids)
+
+
 def _to_local_file_url(path: Any) -> str:
     try:
         return f"file:///{str(path.resolve()).replace(chr(92), '/')}"
@@ -283,6 +322,8 @@ def build_wardrobe_context(
             except Exception:
                 pass
 
+        evo_count, evo_total = _resolve_evolution_counts(suit, owned_set)
+
         all_clothes.append(
             {
                 "subSuit": _get_name(suit),
@@ -301,8 +342,8 @@ def build_wardrobe_context(
                 # Σtimes, 当时页头要靠 + collectedCount 才等于真实抽数; 11-01 数值层重构把
                 # +1 挪进了 bump(), 这里再叠加就把每件多算一抽(页头均耗恒虚高 1.0)
                 "actualDrawCount": int(suit.get("totalDrawNum", 0) or 0),
-                "evolutionCount": int(suit.get("evolutionCount", 0) or 0),
-                "evolutionTotal": int(suit.get("evolutionTotal", 0) or 0),
+                "evolutionCount": evo_count,
+                "evolutionTotal": evo_total,
                 "isCollected": is_owned,
                 "imgUrl": _get_img_url(suit),
                 "timestamp": _get_timestamp(suit),
@@ -405,11 +446,13 @@ def _ai_return_wardrobe(context: dict) -> None:
         ]
         for c in (context.get("clothes", []) or [])[:8]:
             status = "已共鸣" if c.get("isCollected") else "未齐"
+            evo_total = int(c.get("evolutionTotal", 0) or 0)
+            evo_part = f" 进化 {c.get('evolutionCount', 0)}/{evo_total}" if evo_total > 0 else ""
             parts.append(
                 f"  - {c.get('subSuit', '?')}({c.get('level', '?')}星) {status}"
                 f" 抽 {c.get('totalDrawNum', 0)} 次"
                 f" 均抽 {c.get('avgDrawNum', 0)}"
-                f" 已集 {c.get('ownedClothCount', 0)} 件"
+                f" 已集 {c.get('ownedClothCount', 0)} 件{evo_part}"
             )
         ai_return("\n".join(parts))
     except Exception as e:

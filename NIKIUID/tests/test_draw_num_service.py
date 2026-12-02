@@ -383,3 +383,152 @@ class TestSerializePoolStats:
         except TypeError:
             raised = True
         assert raised  # 修复前正是这个异常吞掉了整次刷新落库
+
+
+class TestWardrobeEvolutionDisplay:
+    """抽卡渲染显示进化次数(含旧缓存兜底与主卡/详情模板)"""
+
+    def _legacy_data(self):
+        return {
+            "state": {
+                "suitCardListData": [
+                    {
+                        "suit_id": "10145",
+                        "level": 5,
+                        "card_type": 1,
+                        "totalDrawNum": 285,
+                        "averageDrawNum": 15.8,
+                        "collectedCount": 18,
+                        "card_start_timestamp": 200,
+                        "name": [{"lang": "zh-cn", "text": "谕浪希声"}],
+                        "card_pool_name": [{"lang": "zh-cn", "text": "遥远之海"}],
+                        "cloths": "[]",
+                        "evolutions1": '{"evolution_suit_id": "1014502"}',
+                        "evolutions2": '{"evolution_suit_id": "1014503"}',
+                        "evolutions3": '{"evolution_suit_id": "1014504"}',
+                    },
+                    {
+                        "suit_id": "10001",
+                        "level": 5,
+                        "card_type": 2,
+                        "totalDrawNum": 167,
+                        "averageDrawNum": 16.2,
+                        "collectedCount": 10,
+                        "card_start_timestamp": 100,
+                        "name": [{"lang": "zh-cn", "text": "绽响黎明前"}],
+                        "card_pool_name": [{"lang": "zh-cn", "text": "礼花升空的序曲"}],
+                        "cloths": "[]",
+                        "evolutions1": '{"evolution_suit_id": "1000102"}',
+                        "evolutions2": '{"evolution_suit_id": "1000103"}',
+                        "evolutions3": '{"evolution_suit_id": "1000104"}',
+                    },
+                    {
+                        "suit_id": "10290",
+                        "level": 5,
+                        "card_type": 2,
+                        "totalDrawNum": 139,
+                        "averageDrawNum": 14.9,
+                        "collectedCount": 10,
+                        "card_start_timestamp": 150,
+                        "name": [{"lang": "zh-cn", "text": "栖骨生花"}],
+                        "card_pool_name": [{"lang": "zh-cn", "text": "往复于栖骨之畔"}],
+                        "cloths": "[]",
+                        "evolutions1": '{"evolution_suit_id": "1029002"}',
+                        "evolutions2": '{"evolution_suit_id": "1029003"}',
+                        "evolutions3": '{"evolution_suit_id": "1029004"}',
+                    },
+                    {
+                        "suit_id": "10999",
+                        "level": 5,
+                        "card_type": 2,
+                        "totalDrawNum": 10,
+                        "averageDrawNum": 10.0,
+                        "collectedCount": 1,
+                        "card_start_timestamp": 50,
+                        "name": [{"lang": "zh-cn", "text": "无进化测试"}],
+                        "card_pool_name": [],
+                        "cloths": "[]",
+                    },
+                ],
+                "reasonaceCardData": {
+                    "ownedSuitIds": ["10145", "1014502", "1014503", "1014504", "10001", "1000102", "10290"],
+                },
+                "userData": {},
+            }
+        }
+
+    def test_legacy_cache_falls_back_to_raw_evolutions(self):
+        ctx = build_wardrobe_context(self._legacy_data(), "limited_5", None, None, "drawn", page_size=99)
+        assert ctx is not None
+        by_name = {c["subSuit"]: c for c in ctx["clothes"]}
+        assert (by_name["谕浪希声"]["evolutionCount"], by_name["谕浪希声"]["evolutionTotal"]) == (3, 3)
+        assert (by_name["栖骨生花"]["evolutionCount"], by_name["栖骨生花"]["evolutionTotal"]) == (0, 3)
+        assert (by_name["绽响黎明前"]["evolutionCount"], by_name["绽响黎明前"]["evolutionTotal"]) == (1, 3)
+        assert (by_name["无进化测试"]["evolutionCount"], by_name["无进化测试"]["evolutionTotal"]) == (0, 0)
+        assert (ctx["total_evolutions"], ctx["max_evolutions"]) == (4, 9)
+
+    def test_resolve_evolution_counts_clamps_and_handles_dirty_inputs(self):
+        from gsuid_core.plugins.NIKIUID.NIKIUID.utils.render_wardrobe_card import (
+            _resolve_evolution_counts,
+        )
+
+        # 合并缓存优先(无 evolutions1/2/3 也直接复用)
+        assert _resolve_evolution_counts({"evolutionCount": 2, "evolutionTotal": 3}, set()) == (2, 3)
+        # 越界/负数钳位到 [0, total]
+        assert _resolve_evolution_counts({"evolutionCount": 9, "evolutionTotal": 3}, set()) == (3, 3)
+        assert _resolve_evolution_counts({"evolutionCount": -2, "evolutionTotal": 3}, set()) == (0, 3)
+        # 非数值脏字段安全回退到 evolutions1/2/3 或 (0, 0)
+        assert _resolve_evolution_counts(
+            {
+                "evolutionCount": "bad",
+                "evolutionTotal": "bad",
+                "evolutions1": {"evolution_suit_id": 1009702},
+            },
+            {"1009702"},
+        ) == (1, 1)
+        assert _resolve_evolution_counts({"evolutionCount": {}, "evolutionTotal": "3.5"}, set()) == (0, 0)
+        # 显式 evolutionTotal=0 时仍回退解析, 且对坏 JSON / 非 dict / 重复 id 免疫
+        assert _resolve_evolution_counts(
+            {
+                "evolutionCount": 0,
+                "evolutionTotal": 0,
+                "evolutions1": "{bad",
+                "evolutions2": "[1, 2]",
+                "evolutions3": '{"evolution_suit_id": "1052902"}',
+            },
+            {"1052902"},
+        ) == (1, 1)
+        assert _resolve_evolution_counts(
+            {
+                "evolutions1": '{"evolution_suit_id": "1052902"}',
+                "evolutions2": '{"evolution_suit_id": "1052902"}',
+            },
+            {"1052902"},
+        ) == (1, 1)
+
+    def test_couture_and_banner_templates_render_evolution_counts(self):
+        from gsuid_core.plugins.NIKIUID.NIKIUID.utils.resource.RESOURCE_PATH import NIKI_TEMPLATES
+
+        ctx = build_wardrobe_context(self._legacy_data(), "limited_5", None, None, "drawn", page_size=99)
+        assert ctx is not None
+
+        couture_html = NIKI_TEMPLATES.get_template("wardrobe_couture.html").render(**ctx)
+        assert "累计进化" in couture_html
+        assert "★★★ 3次进化" in couture_html
+        assert "★☆☆ 1次进化" in couture_html
+        assert "☆☆☆ 0次进化" in couture_html
+        assert "g-evo-pill max" in couture_html
+        assert "g-evo-pill zero" in couture_html
+        assert "spot-evo max" in couture_html
+        # 0/3 套装(栖骨生花)只渲染一次 0次进化, 0/0 套装(无进化测试)不渲染
+        assert couture_html.count("0次进化") == 1
+
+        banner_html = NIKI_TEMPLATES.get_template("wardrobe_banner_dark.html").render(**ctx)
+        assert "3次进化" in banner_html
+        assert "1次进化" in banner_html
+        assert "0次进化" in banner_html
+        assert "evo-chip max" in banner_html
+        assert "evo-chip zero" in banner_html
+        # 仅栖骨生花(0/3)有 0次进化, 无进化测试(0/0)不渲染进化角标
+        assert banner_html.count("0次进化") == 1
+
