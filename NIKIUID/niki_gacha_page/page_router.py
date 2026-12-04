@@ -320,6 +320,52 @@ async def _create_gacha_page_external(
     return True, (f"抽卡页面已生成(10分钟内有效):\n{url}\n网页内可筛选五星/四星、展开单件明细, 并可一键生成分享图片")
 
 
+async def _create_local_page_token(
+    data: dict,
+    login_info: dict | None,
+    get_user_dir_fn: Callable[[str], Any],
+    log_tag: str,
+) -> tuple[bool, tuple[str, str, int] | str]:
+    """构建本地临时页面 payload 并缓存 token, 返回 (True, (base_url, token, pool_count)) 或 (False, err_msg)。"""
+    try:
+        base_url = (await _gacha_page_url()).rstrip("/")
+        payload = await build_page_payload(data, login_info, get_user_dir_fn, base_url)
+    except LoginUrlUnavailable:
+        # 抽卡页面和登录页共用同一个对外地址, 没配就都不生成
+        return False, "抽卡页面生成失败：插件未配置「登录页面URL」，请管理员在 Core 控制台 NIKIUID 配置里填写后重试"
+    except Exception as e:
+        logger.exception(f"[{log_tag}] 生成失败: {e}")
+        return False, "抽卡页面生成失败, 请稍后再试"
+
+    if payload is None:
+        return False, "暂无套装数据可展示, 请先发送 nk刷新 更新数据"
+
+    token = secrets.token_urlsafe(16)
+    _PAGE_CACHE.set(token, payload)
+    return True, (base_url, token, len(payload["pools"]))
+
+
+async def create_prism_page(
+    data: dict,
+    login_info: dict | None,
+    get_user_dir_fn: Callable[[str], Any],
+) -> tuple[bool, str]:
+    """生成棱镜版临时页面: 与默认页面共用 payload, 换用棱镜策展模板(本地模式专用)。"""
+    if _external_transport():
+        return False, "棱镜页面目前仅本地模式可用(外置 niki-login 服务尚未同步棱镜模板), 请改用 nk抽卡页面"
+
+    ok, res = await _create_local_page_token(data, login_info, get_user_dir_fn, "niki棱镜页面")
+    if not ok:
+        return False, str(res)
+    base_url, token, pool_count = res  # type: ignore[misc]
+    url = f"{base_url}/niki/gacha/{token}/prism"
+    logger.info(f"[niki棱镜页面] 已生成 token={token[:6]}*** pools={pool_count}")
+    return True, (
+        f"棱镜抽卡页面已生成(10分钟内有效):\n{url}\n"
+        "网页内可按卡池分栏、状态筛选、多维度排序、弹窗查看单件明细并导出棱镜分享图"
+    )
+
+
 async def create_gacha_page(
     data: dict,
     login_info: dict | None,
@@ -329,23 +375,12 @@ async def create_gacha_page(
     if _external_transport():
         return await _create_gacha_page_external(data, login_info, get_user_dir_fn)
 
-    try:
-        base_url = (await _gacha_page_url()).rstrip("/")
-        payload = await build_page_payload(data, login_info, get_user_dir_fn, base_url)
-    except LoginUrlUnavailable:
-        # 抽卡页面和登录页共用同一个对外地址, 没配就都不生成
-        return False, "抽卡页面生成失败：插件未配置「登录页面URL」，请管理员在 Core 控制台 NIKIUID 配置里填写后重试"
-    except Exception as e:
-        logger.exception(f"[niki抽卡页面] 生成失败: {e}")
-        return False, "抽卡页面生成失败, 请稍后再试"
-
-    if payload is None:
-        return False, "暂无套装数据可展示, 请先发送 nk刷新 更新数据"
-
-    token = secrets.token_urlsafe(16)
-    _PAGE_CACHE.set(token, payload)
+    ok, res = await _create_local_page_token(data, login_info, get_user_dir_fn, "niki抽卡页面")
+    if not ok:
+        return False, str(res)
+    base_url, token, pool_count = res  # type: ignore[misc]
     url = f"{base_url}/niki/gacha/{token}"
-    logger.info(f"[niki抽卡页面] 已生成 token={token[:6]}*** pools={len(payload['pools'])}")
+    logger.info(f"[niki抽卡页面] 已生成 token={token[:6]}*** pools={pool_count}")
     return True, (f"抽卡页面已生成(10分钟内有效):\n{url}\n网页内可筛选五星/四星、展开单件明细, 并可一键生成分享图片")
 
 
@@ -449,14 +484,25 @@ async def niki_gacha_page_data(token: str):
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
-@app.get("/niki/gacha/{token}", response_class=HTMLResponse)
-async def niki_gacha_page_index(token: str):
-    """抽卡页面(含一次性 token, 禁止缓存)。"""
+def _render_cached_page(token: str, template_name: str, log_tag: str) -> HTMLResponse:
+    """按 token 渲染缓存页面(过期返回 _EXPIRED_HTML, 禁止缓存)。"""
     if _PAGE_CACHE.get(token) is None:
         return HTMLResponse(_EXPIRED_HTML, headers={"Cache-Control": "no-store"})
     try:
-        html = NIKI_TEMPLATES.get_template("niki_gacha_page.html").render()
+        html = NIKI_TEMPLATES.get_template(template_name).render()
     except Exception as e:
-        logger.exception(f"[niki抽卡页面] 模板渲染失败: {e}")
+        logger.exception(f"[{log_tag}] 模板渲染失败: {e}")
         return HTMLResponse("<h1>template error</h1>", status_code=500)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/niki/gacha/{token}/prism", response_class=HTMLResponse)
+async def niki_gacha_page_prism(token: str):
+    """棱镜版抽卡页面(与默认页面共用同一份 payload, 仅模板不同; 禁止缓存)。"""
+    return _render_cached_page(token, "niki_gacha_page_prism.html", "niki棱镜页面")
+
+
+@app.get("/niki/gacha/{token}", response_class=HTMLResponse)
+async def niki_gacha_page_index(token: str):
+    """抽卡页面(含一次性 token, 禁止缓存)。"""
+    return _render_cached_page(token, "niki_gacha_page.html", "niki抽卡页面")
