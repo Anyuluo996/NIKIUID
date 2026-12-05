@@ -1,12 +1,12 @@
 """图标压缩服务: PNG 原图 → WebP 资产(网页 + 渲染两套缓存)。
 
 抽卡页面的套装预览原图平均 630KB(最大 7.8MB), 一页全量 100+MB 会
-打穿反代/CDN 回源(524/525/HTTP2 协议错误)。页面实际显示尺寸只有
-64~118px(分享图 2x DPR 约 236px), 转 WebP(max 256px, q80)后单张
-降到几 KB~几十 KB。PNG 原图保留不动, 供 pytakumi 图片渲染管线使用。
+打穿反代/CDN 回源(524/525/HTTP2 协议错误)。PNG 原图保留不动,
+供 pytakumi 图片渲染管线使用。
 
 两条资产链路, 互不干扰:
-- 网页链路 (WEBP_*_DIR): 256px, 供 /niki/gacha/asset/* 路由
+- 网页链路 (WEBP_*_DIR): 页面显示最大 54px(@2x 108px), cloth 128px /
+  suit 192px, 文件名带 `_w边长` 段 —— 供 /niki/gacha/asset/* 路由
 - 渲染链路 (THUMB_*_DIR): 320px, 供 HTML 截图渲染内联
   渲染端最大用到 150 CSS px(杂志名录焦点图), 2x 超采样后 300px 足够;
   直接内联原图会让单页 HTML 膨胀到 27MB, pytakumi 解码成为主要瓶颈。

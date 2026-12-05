@@ -26,8 +26,9 @@ async def push_page(
     *,
     sources: dict[str, str] | None = None,
     avatar_b64: str = "",
+    details: dict[str, list] | None = None,
 ) -> int:
-    """推 payload + 资产清单 + 头像,返回服务端排队自拉取的资产数;失败抛 TransportError。
+    """推 payload + 资产清单 + 头像 + 未抽取套明细,返回服务端排队自拉取的资产数;失败抛 TransportError。
 
     服务端对清单做同名去重(已有的直接用),缺失项后台拉取 —— 本函数不等下载,
     立即返回;页面可先看,图陆续浮现。
@@ -38,6 +39,7 @@ async def push_page(
         "payload": payload,
         "assets": sources or {},
         "avatar_b64": avatar_b64,
+        "details": details or {},
         "ts": ts,
         "sig": _sign(["gacha", token, str(ts)]),
     }

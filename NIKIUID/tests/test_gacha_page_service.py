@@ -4,11 +4,14 @@
 - parser 的 gacha_detail / gacha_page 类型(前缀与 on_command 两条解析路径)
 - niki_gacha_page.page_router.build_page_payload 的池子分组/固定资产路径/统计
 - create_gacha_page 的 token 缓存与链接生成
+- /data gzip 协商、未抽取套装明细省略与 /suit/{id} 惰性下发
 """
 
+import gzip
 import json
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,6 +21,10 @@ from gsuid_core.plugins.NIKIUID.NIKIUID.utils.parser import (
     should_handle_compact_gacha_message,
 )
 from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import page_router
+
+
+def _request(accept_encoding="gzip"):
+    return SimpleNamespace(headers={"accept-encoding": accept_encoding})
 
 
 @pytest.fixture(autouse=True)
@@ -240,13 +247,51 @@ class TestCreateGachaPage:
         assert payload is not None
         assert payload["pools"][0]["suits"][0]["name"] == "套装201"
 
-        resp = asyncio.run(page_router.niki_gacha_page_data(token))
+        resp = asyncio.run(page_router.niki_gacha_page_data(token, _request()))
         assert resp.status_code == 200
-        assert b"limited_5" in resp.body
+        assert resp.headers.get("content-encoding") == "gzip"
+        body = gzip.decompress(resp.body)
+        assert b"limited_5" in body
+
+        plain = asyncio.run(page_router.niki_gacha_page_data(token, _request(accept_encoding="identity")))
+        assert plain.headers.get("content-encoding") is None
+        assert b"limited_5" in plain.body
 
     def test_expired_data_404(self):
-        resp = asyncio.run(page_router.niki_gacha_page_data("nosuchtoken000000"))
+        resp = asyncio.run(page_router.niki_gacha_page_data("nosuchtoken000000", _request()))
         assert resp.status_code == 404
+
+    def test_untouched_suit_detail_omitted_and_lazy_served(self, monkeypatch):
+        async def fake_url():
+            return "https://nik.example.com"
+
+        monkeypatch.setattr(page_router, "_login_page_url", fake_url)
+        suits = [
+            _suit("301"),
+            _suit("302", draws=0, owned_cloths=0),
+        ]
+        ok, msg = asyncio.run(page_router.create_gacha_page(_data(suits), LOGIN_INFO, lambda uid: Path(uid)))
+        assert ok is True
+        token = msg.split("/niki/gacha/")[1].splitlines()[0].strip()
+
+        pools = page_router._PAGE_CACHE.get(token)["pools"]
+        page_suits = {s["name"]: s for p in pools for s in p["suits"]}
+        touched = page_suits["套装301"]
+        untouched = page_suits["套装302"]
+        assert touched["cloths"] and touched["id"] != untouched["id"]
+        # 未抽取套: payload 只剩骨架, 明细在详情缓存里
+        assert untouched["cloths"] == [] and untouched["clothTotal"] == 10
+        assert untouched["touched"] is False
+
+        sid = str(untouched["id"])
+        resp = asyncio.run(page_router.niki_gacha_page_suit(token, sid, _request()))
+        assert resp.status_code == 200
+        body = gzip.decompress(resp.body) if resp.headers.get("content-encoding") == "gzip" else resp.body
+        cloths = json.loads(body)["cloths"]
+        assert len(cloths) == 10 and cloths[0]["image"].endswith("_w128.webp")
+
+        assert asyncio.run(page_router.niki_gacha_page_suit(token, "999", _request())).status_code == 404
+        assert asyncio.run(page_router.niki_gacha_page_suit("nosuchtoken000000", sid, _request())).status_code == 404
 
     def test_empty_payload_error(self, monkeypatch):
         async def fake_url():

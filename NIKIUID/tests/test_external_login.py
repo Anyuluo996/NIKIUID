@@ -564,12 +564,13 @@ class TestExternalGachaPush:
 
         pushed: dict = {}
 
-        async def fake_push(base_url, token, payload, *, sources=None, avatar_b64=""):
+        async def fake_push(base_url, token, payload, *, sources=None, avatar_b64="", details=None):
             pushed["base"] = base_url
             pushed["token"] = token
             pushed["payload"] = payload
             pushed["sources"] = sources
             pushed["avatar_b64"] = avatar_b64
+            pushed["details"] = details
             return 2  # pull_queued
 
         async def _no_download(*a, **k):
@@ -585,10 +586,11 @@ class TestExternalGachaPush:
         first_pool = pushed["payload"]["pools"][0]
         cloth = first_pool["suits"][0]["cloths"][0]
         assert cloth["image"].startswith("/niki/gacha/asset/cloth/")
-        # 清单: key → 官方 CDN 源 URL(suit+cloth)
-        assert pushed["sources"]["suit/s_201.webp"] == "https://cdn.example.com/s_201.png"
-        assert pushed["sources"]["cloth/c_201_0.webp"] == "https://cdn.example.com/c_201_0.png"
+        # 清单: key → 官方 CDN 源 URL(suit+cloth, 文件名带尺寸段)
+        assert pushed["sources"]["suit/s_201_w192.webp"] == "https://cdn.example.com/s_201.png"
+        assert pushed["sources"]["cloth/c_201_0_w128.webp"] == "https://cdn.example.com/c_201_0.png"
         assert pushed["avatar_b64"] == ""  # 无头像文件时为空
+        assert pushed["details"] == {}  # 全部套装都已抽取, 无明细要补
         # 推送模式下不写本地 _PAGE_CACHE(页面由服务端出)
         token = msg.split("/niki/gacha/")[1].splitlines()[0].strip()
         assert gpr._PAGE_CACHE.get(token) is None
