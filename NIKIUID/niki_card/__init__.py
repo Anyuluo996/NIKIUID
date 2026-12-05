@@ -1,11 +1,9 @@
 """NIKIUID 卡片 / 抽卡命令。
 
 - niki卡片 / nk卡片 / nkkp - 生成奇想手账卡片
-- niki抽卡 / nk抽卡 / nkck - 共鸣衣橱·杂志典藏名录(单版面不翻页; 参数:全/4/5/8)
+- niki抽卡 / nk抽卡 / nkck - 共鸣衣橱卡(白瓷画廊+四列紧凑标本卡, 全部套装一张图; 参数:全/4/5/8)
 - nk抽卡详情 / nkck详情 - 共鸣衣橱·横幅详情(单件图标+抽数角标, 支持页码)
-- nk抽卡页面 / nkck页面 - 生成 10 分钟有效的临时网页(全部套装抽取数据+分享图)
-- nk抽卡棱镜 / nkck棱镜 - 共鸣衣橱卡(白瓷画廊+四列紧凑标本卡, 支持页码)
-- nk抽卡棱镜页面 / nkck棱镜页面 - 衣橱版临时网页(分栏/筛选/排序/单件弹窗+分享图)
+- nk抽卡页面 / nkck页面 - 生成 10 分钟有效的衣橱版临时网页(分栏/筛选/排序/单件弹窗+分享图)
 - 紧凑抽卡命令(nkck限定5星)走 on_regex 监听
 """
 
@@ -29,21 +27,18 @@ from ..utils.session import require_user
 from ..utils.render_image import render_html_to_image
 from ..utils.storage_cache import load_cached_data
 from ..niki_config.niki_config import NikiConfig
-from ..utils.render_prism_card import PRISM_PAGE_SIZE, render_prism_card
+from ..utils.render_prism_card import render_prism_card
 from ..utils.render_journal_card import render_journal_card
 from ..utils.render_wardrobe_card import render_wardrobe_card
-from ..niki_gacha_page.page_router import create_gacha_page, create_prism_page
+from ..niki_gacha_page.page_router import create_gacha_page
 from ..utils.resource.RESOURCE_PATH import USER_DATA_PATH
 
 sv_niki_card = SV("niki卡片")
 sv_niki_gacha = SV("niki抽卡")
 
-# 各模板每页套装数: 杂志名录单版面渲染(不翻页, 4列排到底), 横幅详情较占高度
-_PAGE_SIZE_COUTURE = 999
 _PAGE_SIZE_BANNER = 8
-_PAGE_SIZE_PRISM = PRISM_PAGE_SIZE
 
-_GACHA_KINDS = ("gacha", "gacha_detail", "gacha_page", "gacha_prism", "gacha_prism_page")
+_GACHA_KINDS = ("gacha", "gacha_detail", "gacha_page")
 
 
 async def _get_user_data_dir(uid: str) -> "object":
@@ -112,11 +107,9 @@ async def niki_card_cmd(bot: Bot, ev: Event):
               - "4" 或 "四星" 查看四星池(默认五星),例如 "4" "全 4"
               - "8" 或 "星冕" 只看星冕池(8星, 同时并入限定五星统计),例如 "8" "星冕"
               - "详情" 横幅详情视图(单件+抽数),例如 "详情" "全 详情"
-              - "页面" 生成 10 分钟有效的临时网页,例如 "页面"
-              - "棱镜" 共鸣棱镜策展卡片,例如 "棱镜" "棱镜4" "棱镜第2页"
-              - "棱镜页面" 生成棱镜版临时网页(仅本地模式),例如 "棱镜页面"
+              - "页面" 生成 10 分钟有效的衣橱版临时网页,例如 "页面"
               - "第2页" 或 "p2" 翻页,例如 "全 第2页"
-    """,
+    """
 )
 async def niki_gacha_cmd(bot: Bot, ev: Event):
     """niki抽卡 [参数] - 查看共鸣衣橱
@@ -127,7 +120,7 @@ async def niki_gacha_cmd(bot: Bot, ev: Event):
     - 8/星冕 - 星冕池
     - 4/四/四星 - 四星
     - 详情 - 横幅详情视图(单件图标+抽数)
-    - 页面/网页 - 生成 10 分钟有效的临时网页
+    - 页面/网页 - 生成 10 分钟有效的衣橱版临时网页
     - 第N页/pN - 页码
     """
     await _handle_gacha(bot, ev, ev.text)
@@ -162,10 +155,6 @@ async def _handle_gacha(bot: Bot, ev: Event, args_text: str) -> None:
         await _handle_gacha_page(bot, ev)
         return
 
-    if parsed.kind == "gacha_prism_page":
-        await _handle_gacha_page(bot, ev, prism=True)
-        return
-
     user = await require_user(bot, ev)
     if user is None:
         return
@@ -175,15 +164,12 @@ async def _handle_gacha(bot: Bot, ev: Event, args_text: str) -> None:
         await send_niki_notify(bot, ev, CommonMsg.not_logged_in(True))
         return
 
-    if parsed.kind == "gacha_prism":
-        action, template_name, page_size = "棱镜", "wardrobe_prism.html", _PAGE_SIZE_PRISM
-        filter_mode = parsed.filter_mode
-    elif parsed.kind == "gacha_detail":
-        action, template_name, page_size = "详情", "wardrobe_banner_dark.html", _PAGE_SIZE_BANNER
+    if parsed.kind == "gacha_detail":
+        action, page_size = "详情", _PAGE_SIZE_BANNER
         filter_mode = parsed.filter_mode
     else:
-        # 杂志名录单版面渲染:默认展示抽到的套装(未抽齐的也显示), 传"全"看含未抽取的全部
-        action, template_name, page_size = "卡片", "wardrobe_couture.html", _PAGE_SIZE_COUTURE
+        # 衣橱卡单版面渲染:默认展示抽到的套装(未抽齐的也显示), 传"全"看含未抽取的全部
+        action, page_size = "卡片", None
         filter_mode = parsed.filter_mode
 
     scope = {
@@ -205,19 +191,7 @@ async def _handle_gacha(bot: Bot, ev: Event, args_text: str) -> None:
         html, user_data_dir=user_dir, max_width=max_width
     )
 
-    if parsed.kind == "gacha_prism":
-        image_bytes = await render_prism_card(
-            data=data.get("journal_data", {}),
-            pool_type=parsed.pool_type,
-            login_info=data.get("login_info"),
-            get_user_dir_fn=lambda _uid: user_dir,
-            render_fn=render_fn,
-            filter_mode=filter_mode,
-            page=parsed.page,
-            page_size=page_size,
-            cache_tag=f"w{max_width}",
-        )
-    else:
+    if parsed.kind == "gacha_detail":
         image_bytes = await render_wardrobe_card(
             data=data.get("journal_data", {}),
             pool_type=parsed.pool_type,
@@ -227,7 +201,18 @@ async def _handle_gacha(bot: Bot, ev: Event, args_text: str) -> None:
             filter_mode=filter_mode,
             page=parsed.page,
             page_size=page_size,
-            template_name=template_name,
+            template_name="wardrobe_banner_dark.html",
+            cache_tag=f"w{max_width}",
+        )
+    else:
+        image_bytes = await render_prism_card(
+            data=data.get("journal_data", {}),
+            pool_type=parsed.pool_type,
+            login_info=data.get("login_info"),
+            get_user_dir_fn=lambda _uid: user_dir,
+            render_fn=render_fn,
+            filter_mode=filter_mode,
+            page=parsed.page,
             cache_tag=f"w{max_width}",
         )
 
@@ -237,7 +222,7 @@ async def _handle_gacha(bot: Bot, ev: Event, args_text: str) -> None:
         await send_niki_notify(bot, ev, CardMsg.LOAD_FAILED)
 
 
-async def _handle_gacha_page(bot: Bot, ev: Event, *, prism: bool = False) -> None:
+async def _handle_gacha_page(bot: Bot, ev: Event) -> None:
     """抽卡页面 - 生成 10 分钟内有效的临时网页链接。"""
     user = await require_user(bot, ev)
     if user is None:
@@ -248,12 +233,10 @@ async def _handle_gacha_page(bot: Bot, ev: Event, *, prism: bool = False) -> Non
         await send_niki_notify(bot, ev, CommonMsg.not_logged_in(True))
         return
 
-    label = "棱镜抽卡页面" if prism else "抽卡页面"
-    await bot.send(f"[无限暖暖] 正在生成{label}...", at_sender=bool(ev.group_id))
+    await bot.send("[无限暖暖] 正在生成抽卡页面...", at_sender=bool(ev.group_id))
 
     uid = user.uid or user.openid
-    creator = create_prism_page if prism else create_gacha_page
-    ok, msg = await creator(
+    ok, msg = await create_gacha_page(
         data=data.get("journal_data", {}),
         login_info=data.get("login_info"),
         get_user_dir_fn=lambda _uid: USER_DATA_PATH / uid,

@@ -1,7 +1,7 @@
-"""共鸣棱镜卡片渲染(白瓷美术馆 × 虹彩琉璃双栏策展版)。
+"""共鸣衣橱卡片渲染(白瓷画廊)。
 
-与既有的「典藏名录(羊皮纸)」「横幅详情(深色壁纸)」「共鸣蓝图(CAD工程图)」完全独立:
-- 浅色白瓷画廊基底 + 虹彩光谱棱镜细带 + 一行紧凑统计 + 四列紧凑标本卡(不分页, 全部套装一张图)
+与既有的「横幅详情(深色壁纸)」独立:
+- 浅色白瓷画廊基底 + 虹彩光谱细带 + 一行紧凑统计 + 四列紧凑标本卡(不分页, 全部套装一张图)
 - 每套只留: 名称 / 抽数 / 件均 / 进化次数 / 部件圆形图标与抽数
 - 部件图标为圆形容器, 图标下方显示该部件抽数(赠=赠送, ·=未抽到; 旧缓存无明细不伪造)
 - 数据口径完全复用 render_wardrobe_card.build_wardrobe_context，仅做视图派生
@@ -61,7 +61,7 @@ _SUIT_AVG_TIERS_4: tuple[tuple[str, str, str, float], ...] = (
 
 
 def piece_tier(draw_num: int, gift: bool = False) -> str:
-    """单件抽数 → 棱镜色阶档位。"""
+    """单件抽数 → 色阶档位。"""
     if gift:
         return "gift"
     if draw_num <= 0:
@@ -126,7 +126,7 @@ def _luck_verdict(avg_draw: float, pool_type: str) -> str:
 
 
 def _suit_prism_view(suit: dict[str, Any], index: int, has_global_details: bool) -> dict[str, Any]:
-    """将单套数据转为棱镜标本卡视图。"""
+    """将单套数据转为标本卡视图。"""
     raw_cloths = suit.get("cloths", []) or []
     suit_has_details = any(
         int(c.get("drawNumFirst", 0) or 0) > 0 or bool(c.get("gift"))
@@ -282,7 +282,7 @@ def build_prism_context(
     page: int = 1,
     page_size: int = PRISM_PAGE_SIZE,
 ) -> dict[str, Any] | None:
-    """构建共鸣棱镜卡片上下文；无匹配套装时返回 None。"""
+    """构建共鸣衣橱卡片上下文；无匹配套装时返回 None。"""
     full = build_wardrobe_context(
         data,
         pool_type,
@@ -370,7 +370,7 @@ def build_prism_context(
         "page_size": effective_size,
         "clothes": page_suits,
         "update_time": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "archive_code": "PRISM-" + datetime.now().strftime("%y%m%d") + "-" + str(pool_type).upper().replace("_", ""),
+        "archive_code": "NIKI-" + datetime.now().strftime("%y%m%d") + "-" + str(pool_type).upper().replace("_", ""),
     }
 
 
@@ -418,7 +418,7 @@ async def render_prism_card(
     page_size: int = PRISM_PAGE_SIZE,
     cache_tag: str = "",
 ) -> bytes | None:
-    """渲染共鸣棱镜卡片(PNG bytes)；无数据或渲染失败返回 None。"""
+    """渲染共鸣衣橱卡片(PNG bytes)；无数据或渲染失败返回 None。"""
     try:
         context = build_prism_context(
             data,
@@ -435,7 +435,7 @@ async def render_prism_card(
         cache_key = _cache_key(context, pool_type, filter_mode, context["page"], page_size, cache_tag)
         cached = _RENDER_CACHE.get(cache_key)
         if cached is not None:
-            logger.info("[niki棱镜] 渲染缓存命中, 直接复用上次图片")
+            logger.info("[niki衣橱] 渲染缓存命中, 直接复用上次图片")
             return cached
 
         # 本地化本页封面与单件缩略图，并同步回 hero 与 specimen cards
@@ -452,7 +452,7 @@ async def render_prism_card(
 
         html = NIKI_TEMPLATES.get_template(PRISM_TEMPLATE).render(**context)
         if not render_fn:
-            logger.warning("[niki棱镜] render_fn 未提供")
+            logger.warning("[niki衣橱] render_fn 未提供")
             return None
 
         image = await render_fn(html, pool_type, context.get("suit_count", 0))
@@ -460,5 +460,5 @@ async def render_prism_card(
             _RENDER_CACHE.set(cache_key, image)
         return image
     except Exception as e:
-        logger.exception(f"[niki棱镜] 渲染失败: {e}")
+        logger.exception(f"[niki衣橱] 渲染失败: {e}")
         return None

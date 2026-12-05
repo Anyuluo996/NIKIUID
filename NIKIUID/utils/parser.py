@@ -16,8 +16,6 @@ CommandKind = Literal[
     "gacha",
     "gacha_detail",
     "gacha_page",
-    "gacha_prism",
-    "gacha_prism_page",
 ]
 
 _PREFIXES = ("niki", "nk")
@@ -47,15 +45,6 @@ _GACHA_SUB_BASES: list[tuple[str, CommandKind]] = sorted(
         ("详情", "gacha_detail"),
         ("页面", "gacha_page"),
         ("网页", "gacha_page"),
-        ("抽卡棱镜页面", "gacha_prism_page"),
-        ("ck棱镜页面", "gacha_prism_page"),
-        ("抽卡棱镜网页", "gacha_prism_page"),
-        ("ck棱镜网页", "gacha_prism_page"),
-        ("棱镜页面", "gacha_prism_page"),
-        ("棱镜网页", "gacha_prism_page"),
-        ("抽卡棱镜", "gacha_prism"),
-        ("ck棱镜", "gacha_prism"),
-        ("棱镜", "gacha_prism"),
     ],
     key=lambda item: len(item[0]),
     reverse=True,
@@ -123,16 +112,6 @@ _EXACT_GACHA_COMMANDS = {
     "nk抽卡页面",
     "niki抽卡网页",
     "nk抽卡网页",
-    "niki抽卡棱镜",
-    "nk抽卡棱镜",
-    "nikick棱镜",
-    "nkck棱镜",
-    "niki抽卡棱镜页面",
-    "nk抽卡棱镜页面",
-    "nikick棱镜页面",
-    "nkck棱镜页面",
-    "niki抽卡棱镜网页",
-    "nk抽卡棱镜网页",
 }
 
 

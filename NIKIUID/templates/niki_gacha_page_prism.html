@@ -895,14 +895,14 @@ dialog.modal::backdrop {
 <div id="expired" hidden>
     <h1>页面已过期或不存在</h1>
     <p>抽卡页面链接仅在 10 分钟内有效。</p>
-    <p>请重新发送 <code>nk抽卡棱镜页面</code> 获取新链接。</p>
+    <p>请重新发送 <code>nk抽卡页面</code> 获取新链接。</p>
 </div>
 
 <div class="shell" id="app" hidden>
     <div class="prism-ribbon"></div>
     <header class="topbar">
         <div>
-            <div class="brand-eyebrow mono">PRISM ATELIER // INFINITY NIKKI</div>
+            <div class="brand-eyebrow mono">INFINITY NIKKI WARDROBE</div>
             <h1 class="brand-title">共鸣衣橱</h1>
             <p class="brand-sub" id="brand-sub">全池数据实时筛选、单件抽数溯源与一键分享导出</p>
         </div>
@@ -963,8 +963,8 @@ dialog.modal::backdrop {
     </div>
 
     <footer class="foot">
-        <span id="foot-left" class="mono">PRISM ARCHIVE</span>
-        <span class="mono">PRISM ATELIER · NIKIUID</span>
+        <span id="foot-left" class="mono">WARDROBE ARCHIVE</span>
+        <span class="mono">共鸣衣橱 · NIKIUID</span>
     </footer>
 </div>
 
@@ -1062,7 +1062,7 @@ dialog.modal::backdrop {
     }
 
     function init() {
-        var basePath = location.pathname.replace(/\/prism\/?$/, '').replace(/\/+$/, '');
+        var basePath = location.pathname.replace(/\/+$/, '');
         var dataUrl = basePath + '/data';
         fetch(dataUrl, { cache: 'no-store' })
             .then(function (r) {
@@ -1166,7 +1166,7 @@ dialog.modal::backdrop {
         pill.appendChild(meta);
 
         document.getElementById('foot-left').textContent =
-            'PRISM REGISTRY NK-' + (b.uid || '—') + ' · TTL ' + (d.ttlMinutes || 10) + 'M';
+            'WARDROBE NK-' + (b.uid || '—') + ' · TTL ' + (d.ttlMinutes || 10) + 'M';
     }
 
     function renderTabs() {
@@ -1652,7 +1652,7 @@ dialog.modal::backdrop {
         wireControls();
     }
 
-    // ----------------------------- 原生 Canvas 2D 棱镜分享图 -----------------------------
+    // ----------------------------- 原生 Canvas 2D 衣橱分享图 -----------------------------
 
     var SANS = '"MiSans", "PingFang SC", "Microsoft YaHei", sans-serif';
     var MONO = 'Consolas, "Mono", monospace';
@@ -1923,7 +1923,7 @@ dialog.modal::backdrop {
 
         ctx.fillStyle = '#4f46e5';
         ctx.font = 'bold 10px ' + MONO;
-        ctx.fillText('PRISM ATELIER // ' + (d.generatedAt || ''), ix, PAD + 20);
+        ctx.fillText('NIKIUID // ' + (d.generatedAt || ''), ix, PAD + 20);
         ctx.fillStyle = '#141824';
         ctx.font = 'bold 28px ' + SANS;
         ctx.fillText('共鸣衣橱', ix, PAD + 36);
@@ -2026,7 +2026,7 @@ dialog.modal::backdrop {
         revokeShareUrls();
         var list = document.getElementById('share-list');
         list.textContent = '';
-        var nameBase = 'NIKI-PRISM-' + (b.uid || 'share');
+        var nameBase = 'NIKI-' + (b.uid || 'share');
         blobs.forEach(function (blob, i) {
             var url = URL.createObjectURL(blob);
             shareUrls.push(url);

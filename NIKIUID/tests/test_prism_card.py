@@ -1,4 +1,4 @@
-"""共鸣棱镜(新抽卡卡片 + 新抽卡页面)单元测试与回归校验。"""
+"""共鸣衣橱(新抽卡卡片 + 新抽卡页面)单元测试与回归校验。"""
 
 import json
 import asyncio
@@ -8,6 +8,7 @@ import pytest
 
 from gsuid_core.plugins.NIKIUID.NIKIUID.utils import render_prism_card as rp_card
 from gsuid_core.plugins.NIKIUID.NIKIUID.utils.parser import (
+    CommandParseError,
     parse_gacha_args_text,
     parse_prefixed_command,
     should_handle_compact_gacha_message,
@@ -101,33 +102,19 @@ class TestPieceTier:
 
 
 class TestPrismCommandParsing:
-    def test_prefixed_prism(self):
-        p = parse_prefixed_command("nk抽卡棱镜")
-        assert p is not None and p.kind == "gacha_prism" and p.page == 1
-
-    def test_prefixed_prism_args(self):
-        p = parse_prefixed_command("nkck棱镜全4第2页")
-        assert p is not None
-        assert p.kind == "gacha_prism"
-        assert p.filter_mode == "all"
-        assert p.pool_type == "limited_4"
-        assert p.page == 2
-
-    def test_prism_page_not_shadowed_by_prism(self):
-        for cmd in ("nk抽卡棱镜页面", "nkck棱镜网页", "niki抽卡棱镜页面"):
-            p = parse_prefixed_command(cmd)
-            assert p is not None and p.kind == "gacha_prism_page"
-
-    def test_args_text_prism(self):
-        assert parse_gacha_args_text("棱镜p3").kind == "gacha_prism"
-        assert parse_gacha_args_text("棱镜p3").page == 3
-        assert parse_gacha_args_text("棱镜页面").kind == "gacha_prism_page"
+    def test_prism_commands_removed(self):
+        for cmd in ("nk抽卡棱镜", "nkck棱镜", "nk抽卡棱镜页面", "nkck棱镜网页"):
+            with pytest.raises(CommandParseError):
+                parse_prefixed_command(cmd)
+        with pytest.raises(CommandParseError):
+            parse_gacha_args_text("棱镜")
+        with pytest.raises(CommandParseError):
+            parse_gacha_args_text("棱镜页面")
 
     def test_compact_routing(self):
-        assert should_handle_compact_gacha_message("nk抽卡棱镜") is False
-        assert should_handle_compact_gacha_message("nk抽卡棱镜页面") is False
-        assert should_handle_compact_gacha_message("nk抽卡棱镜4") is False
+        assert should_handle_compact_gacha_message("nk抽卡棱镜") is True
         assert should_handle_compact_gacha_message("nk抽卡4") is True
+        assert should_handle_compact_gacha_message("nk抽卡页面") is False
 
 
 class TestPrismContextAndRender:
@@ -185,6 +172,7 @@ class TestPrismContextAndRender:
         async def fake_render(html, pool="", num=0):
             calls.append(len(html))
             assert "共鸣衣橱" in html
+            assert "棱镜" not in html and "PRISM" not in html
             # 星级用图片资产, 不再是文字胶囊
             assert "images/icon/" in html and "lv-ico" in html and "lv-tag" not in html
             # 四列紧凑标本卡 + 圆形部件图标 + 图标下方抽数 + 进化次数
@@ -234,37 +222,32 @@ class TestPrismPartNumbers:
 
 
 class TestPrismWebPage:
-    def test_create_prism_page_and_route(self, monkeypatch):
+    def test_create_gacha_page_and_route(self, monkeypatch):
         async def fake_url():
             return "https://nik.example.com"
 
         monkeypatch.setattr(page_router, "_gacha_page_url", fake_url)
         monkeypatch.setattr(page_router, "_external_transport", lambda: False)
 
-        ok, msg = asyncio.run(page_router.create_prism_page(_data([_suit("601")], ["601"]), LOGIN_INFO, lambda u: Path(u)))
+        ok, msg = asyncio.run(page_router.create_gacha_page(_data([_suit("601")], ["601"]), LOGIN_INFO, lambda u: Path(u)))
         assert ok is True
-        assert "/niki/gacha/" in msg and "/prism" in msg
-        token = msg.split("/niki/gacha/")[1].split("/prism")[0]
+        assert "/niki/gacha/" in msg and "/prism" not in msg
+        token = msg.split("/niki/gacha/")[1].splitlines()[0]
 
-        resp = asyncio.run(page_router.niki_gacha_page_prism(token))
+        resp = asyncio.run(page_router.niki_gacha_page_index(token))
         assert resp.status_code == 200
         assert resp.headers.get("cache-control") == "no-store"
         assert "共鸣衣橱" in resp.body.decode("utf-8")
 
-        expired = asyncio.run(page_router.niki_gacha_page_prism("missing-token-xyz"))
+        expired = asyncio.run(page_router.niki_gacha_page_index("missing-token-xyz"))
         assert "页面已过期" in expired.body.decode("utf-8")
 
-    def test_create_prism_page_rejects_external_mode(self, monkeypatch):
-        monkeypatch.setattr(page_router, "_external_transport", lambda: True)
-        ok, msg = asyncio.run(page_router.create_prism_page(_data([_suit("602")]), LOGIN_INFO, lambda u: Path(u)))
-        assert ok is False
-        assert "本地模式" in msg
-
-    def test_prism_template_data_path_and_no_tofu(self):
+    def test_gacha_page_template_data_path_and_no_tofu(self):
         html = NIKI_TEMPLATES.get_template("niki_gacha_page_prism.html").render()
-        assert "/prism" in html and "+ '/data'" in html
+        assert "+ '/data'" in html
         assert "\u25d0" not in html and "\u2726" not in html
-        # 页面: 圆形图标 + 部件抽数 + 3 列 × 8 行分享图
+        assert "棱镜" not in html and "PRISM" not in html
+        # 页面: 圆形图标 + 部件抽数 + 四列分享图
         assert "mcell" in html and "mnum" in html and "partNumText" in html
         assert "SHARE_COLS = 4" in html and "SHARE_PER = 1e9" in html
         assert "drawPartIcon" in html and "share-list" in html
