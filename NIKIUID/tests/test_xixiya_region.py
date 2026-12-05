@@ -66,10 +66,12 @@ class TestXixiyaNumerators:
 
     def test_xixiya_numerators_from_total_acquired(self):
         """线上实测: 奇想星 52, 灵感露珠 126"""
-        ctx = _build({
-            "currency_total_44": 126,
-            "currency_total_45": 52,
-        })
+        ctx = _build(
+            {
+                "currency_total_44": 126,
+                "currency_total_45": 52,
+            }
+        )
         assert ctx["whimsystar_xx"] == 52
         assert ctx["dew_xx"] == 126
 
@@ -81,12 +83,14 @@ class TestXixiyaNumerators:
 
     def test_total_acquired_wins_over_currency_count(self):
         """两者都存在时以 currency_total_acquired 为准(与前端一致)"""
-        ctx = _build({
-            "currency_44": 10,
-            "currency_45": 5,
-            "currency_total_44": 126,
-            "currency_total_45": 52,
-        })
+        ctx = _build(
+            {
+                "currency_44": 10,
+                "currency_45": 5,
+                "currency_total_44": 126,
+                "currency_total_45": 52,
+            }
+        )
         assert ctx["whimsystar_xx"] == 52
         assert ctx["dew_xx"] == 126
 

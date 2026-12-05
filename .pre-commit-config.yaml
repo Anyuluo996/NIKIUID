@@ -5,3 +5,17 @@ repos:
       - id: ruff
         args: [--fix]
       - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: commit-msg-conventional
+        name: commit 消息格式(feat|fix|refactor|docs|test|chore|perf|style|build|ci|revert)
+        entry: python ci/hooks/check_commit_msg.py
+        language: system
+        stages: [commit-msg]
+
+      - id: no-secrets
+        name: 禁止提交疑似手机号/私钥/API密钥
+        entry: python ci/hooks/scan_secrets.py
+        language: system
+        stages: [pre-commit]

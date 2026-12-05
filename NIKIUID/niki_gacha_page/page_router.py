@@ -23,11 +23,11 @@ ww-login /waves/gacha 协议(数据带 TTL, 资产固定路径长缓存):
 
 from __future__ import annotations
 
-import base64
-import gzip
-import asyncio
-import json
 import re
+import gzip
+import json
+import base64
+import asyncio
 import secrets
 from typing import Any, Callable
 from pathlib import Path
@@ -35,7 +35,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from fastapi import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.responses import Response, FileResponse, HTMLResponse, JSONResponse
 
 from gsuid_core.logger import logger
 from gsuid_core.web_app import app
@@ -50,7 +50,7 @@ from ..utils.render_wardrobe_card import (
     CLOTHS_DIR,
     build_wardrobe_context,
 )
-from ..utils.resource.RESOURCE_PATH import NIKI_TEMPLATES, TEMPLATE_PATH, USER_DATA_PATH
+from ..utils.resource.RESOURCE_PATH import TEMPLATE_PATH, NIKI_TEMPLATES, USER_DATA_PATH
 from ..utils.services.image_service import (
     WEBP_SUITS_DIR,
     WEBP_CLOTHS_DIR,

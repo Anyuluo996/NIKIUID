@@ -148,9 +148,7 @@ class TestStatusCounts:
         assert asyncio.run(niki_status.get_saved_credentials()) == 0
 
         asyncio.run(NikiUser.save_token(user_id="u1", bot_id="onebot", openid="o1", token="tok", uid="100"))
-        asyncio.run(
-            NikiCredential.save_credential(user_id="u1", bot_id="onebot", account="a@b.c", password="p")
-        )
+        asyncio.run(NikiCredential.save_credential(user_id="u1", bot_id="onebot", account="a@b.c", password="p"))
         assert asyncio.run(niki_status.get_bound_accounts()) == 1
         assert asyncio.run(niki_status.get_saved_credentials()) == 1
 

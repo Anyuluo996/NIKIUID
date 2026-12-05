@@ -109,7 +109,7 @@ async def niki_card_cmd(bot: Bot, ev: Event):
               - "详情" 横幅详情视图(单件+抽数),例如 "详情" "全 详情"
               - "页面" 生成 10 分钟有效的衣橱版临时网页,例如 "页面"
               - "第2页" 或 "p2" 翻页,例如 "全 第2页"
-    """
+    """,
 )
 async def niki_gacha_cmd(bot: Bot, ev: Event):
     """niki抽卡 [参数] - 查看共鸣衣橱

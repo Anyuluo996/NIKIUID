@@ -50,6 +50,7 @@ EXTERNAL_AUTH: TimedCache = TimedCache(timeout=_MAX_LOGIN_TTL_S, maxsize=1024)
 def _external_user_key(ev: Event) -> str:
     return f"{ev.bot_id}:{ev.user_id}"
 
+
 # 后台刷新任务强引用集,防止 task 被 GC
 _BACKGROUND_REFRESH_TASKS: set[asyncio.Task] = set()
 

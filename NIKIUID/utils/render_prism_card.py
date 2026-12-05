@@ -128,10 +128,7 @@ def _luck_verdict(avg_draw: float, pool_type: str) -> str:
 def _suit_prism_view(suit: dict[str, Any], index: int, has_global_details: bool) -> dict[str, Any]:
     """将单套数据转为标本卡视图。"""
     raw_cloths = suit.get("cloths", []) or []
-    suit_has_details = any(
-        int(c.get("drawNumFirst", 0) or 0) > 0 or bool(c.get("gift"))
-        for c in raw_cloths
-    )
+    suit_has_details = any(int(c.get("drawNumFirst", 0) or 0) > 0 or bool(c.get("gift")) for c in raw_cloths)
     is_collected = bool(suit.get("isCollected"))
     draws = int(suit.get("totalDrawNum", 0) or 0)
     avg = float(suit.get("avgDrawNum", 0) or 0)
@@ -314,7 +311,9 @@ def build_prism_context(
     rows = [cards[i : i + PRISM_COLUMNS] for i in range(0, len(cards), PRISM_COLUMNS)]
 
     # 焦点展示：优先当前页第一套已抽过的套装，否则取全筛选第一套
-    hero_source = next((s for s in page_suits if s.get("isCollected") or int(s.get("totalDrawNum", 0) or 0) > 0), page_suits[0])
+    hero_source = next(
+        (s for s in page_suits if s.get("isCollected") or int(s.get("totalDrawNum", 0) or 0) > 0), page_suits[0]
+    )
     hero = _suit_prism_view(hero_source, (page - 1) * effective_size + 1, has_piece_details)
 
     drawn_suits = [s for s in all_suits if int(s.get("totalDrawNum", 0) or 0) > 0]

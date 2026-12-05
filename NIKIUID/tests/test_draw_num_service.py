@@ -531,4 +531,3 @@ class TestWardrobeEvolutionDisplay:
         assert "evo-chip zero" in banner_html
         # 仅栖骨生花(0/3)有 0次进化, 无进化测试(0/0)不渲染进化角标
         assert banner_html.count("0次进化") == 1
-

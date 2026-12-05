@@ -18,6 +18,10 @@
 # 代码注入方式:docker cp 打包进一次性容器,不用 bind mount ——
 # Windows 上 Docker Desktop 未对盘符授权文件共享时,-v 会静默卡死,
 # cp 方式不依赖文件共享设置。每次运行互不影响,容器用完即删。
+#
+# 镜像加速器不可用时可绕开加速器直连官方源:经代理向 registry-1.docker.io 按
+# 401 里的 WWW-Authenticate 到 auth.docker.io 换 token → 拉 manifest/逐层下载
+# 核对 digest → docker load(构建期 apt/GitHub/PyPI 仍走 CI_PROXY)。
 
 set -euo pipefail
 
@@ -26,6 +30,20 @@ IMAGE="${CI_IMAGE:-nikiuid-ci:latest}"
 PROXY="${CI_PROXY:-http://host.docker.internal:17890}"
 CONTAINER_DIR=/opt/gsuid_core/gsuid_core/plugins/NIKIUID
 CONTAINER_NAME="nikiuid-ci-$$"
+
+# CI 镜像锁定的 core 版本(GSCORE_REF)应与本机 checkout 对齐,否则 CI 测的是
+# 旧宿主语义 —— trigger/sv/handler 的上游改动会直接改变命令匹配行为。
+# 对齐方法见 ci/Dockerfile 里 GSCORE_REF 的注释。
+check_gscore_ref() {
+  local pinned host
+  pinned="$(sed -n 's/^ARG GSCORE_REF=//p' "$REPO_ROOT/ci/Dockerfile" | tail -1)"
+  [[ -n "$pinned" ]] || return 0
+  host="$(git -C "$REPO_ROOT/../.." rev-parse --short HEAD 2>/dev/null || true)"
+  if [[ -n "$host" && "$host" != "$pinned" ]]; then
+    echo "==> [warn] ci/Dockerfile GSCORE_REF=$pinned 与本机 gsuid_core HEAD=$host 不一致(测的是旧宿主语义;请改 Dockerfile 并 --build 重建)" >&2
+  fi
+}
+check_gscore_ref
 
 cleanup() {
   docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true

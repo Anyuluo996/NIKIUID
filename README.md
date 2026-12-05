@@ -78,8 +78,11 @@
 
 | 配置项 | 默认值 | 说明 |
 |--------|--------|------|
-| `NikiLoginUrl` | `""` | 用户浏览器能打开的登录页地址(建议 `https://你的域名`)。留空时只有 Core 的 HOST 是回环/具体网卡地址才拼得出;Core 默认监听 `0.0.0.0`,这时会拒绝生成链接并提示配置(不会去探测公网 IP) |
-| `NikiLoginTTL` | `180` | 登录链接有效期(秒),上限 3600 |
+| `NikiLoginTransport` | `local` | 登录接入方式:`local` = Core 进程内嵌登录;`http_poll` / `sse` / `ws` = 走外置 niki-login 服务(Core 无需公网暴露) |
+| `NikiLoginUrl` | `""` | local 模式:登录页对外域名,留空则用 Core 的 HOST/PORT 拼接(监听 `0.0.0.0` 时拼不出来,拒绝生成链接);外置模式:必填 niki-login 服务 base URL |
+| `NikiLoginSecret` | `""` | 外置模式下与 niki-login 服务的 SHARED_SECRET 一致(HMAC 校验),留空则不签名 |
+| `NikiGachaUrl` | `""` | 抽卡页面链接的对外域名,留空沿用 `NikiLoginUrl`;外置登录模式下需单独填 Core 的对外域名 |
+| `NikiLoginTTL` | `600` | 登录会话存活秒数,上限 3600 |
 | `NikiLoginAutoRefresh` | `True` | 登录后自动拉取奇想手账数据 |
 | `NikiLoginForward` | `False` | 登录链接用合并转发发送(规避部分平台链接风控) |
 | `NikiRenderScale` | `800.0` | 卡片渲染缩放(影响清晰度和宽度,400~1600) |

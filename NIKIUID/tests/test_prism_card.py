@@ -206,7 +206,10 @@ class TestPrismPartNumbers:
 
     def test_num_text_for_details_and_legacy_cache(self):
         suits = [
-            _suit("701", cloths=[_cloth(0, first=7), _cloth(1, first=20), _cloth(2, first=0, gift=True), _cloth(3, first=0)]),
+            _suit(
+                "701",
+                cloths=[_cloth(0, first=7), _cloth(1, first=20), _cloth(2, first=0, gift=True), _cloth(3, first=0)],
+            ),
             _suit("702", with_details=False),
             _suit("703", with_details=False, draws=0, avg=0.0),
         ]
@@ -229,7 +232,9 @@ class TestPrismWebPage:
         monkeypatch.setattr(page_router, "_gacha_page_url", fake_url)
         monkeypatch.setattr(page_router, "_external_transport", lambda: False)
 
-        ok, msg = asyncio.run(page_router.create_gacha_page(_data([_suit("601")], ["601"]), LOGIN_INFO, lambda u: Path(u)))
+        ok, msg = asyncio.run(
+            page_router.create_gacha_page(_data([_suit("601")], ["601"]), LOGIN_INFO, lambda u: Path(u))
+        )
         assert ok is True
         assert "/niki/gacha/" in msg and "/prism" not in msg
         token = msg.split("/niki/gacha/")[1].splitlines()[0]

@@ -2,8 +2,13 @@ line-length = 120
 target-version = "py311"
 
 [lint]
-select = ["E", "F", "I", "W"]
-ignore = ["E501"]
+select = ["E", "F", "I", "W", "TID"]
+ignore = ["E501", "TID252"]
+
+[lint.flake8-tidy-imports.banned-api]
+# gsuid_core 用 structlog(logging 的 handler 不接 core 日志面)
+"logging".msg = "统一用 from gsuid_core.logger import logger(structlog,带 trace_id)"
+"logging.getLogger".msg = "统一用 from gsuid_core.logger import logger(structlog,带 trace_id)"
 
 [lint.isort]
 combine-as-imports = true

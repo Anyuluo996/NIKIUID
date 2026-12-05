@@ -391,9 +391,7 @@ class NikiCredential(User, table=True):
     async def count_saved(cls: type[T_NikiCredential], session: AsyncSession) -> int:
         """保存了登录凭证(可自动登录)的行数, 供「core 状态」展示。纯查询, 不占写闸门。"""
         result = await session.execute(
-            select(func.count())
-            .select_from(cls)
-            .where(col(cls.account_enc) != "", col(cls.password_enc) != "")
+            select(func.count()).select_from(cls).where(col(cls.account_enc) != "", col(cls.password_enc) != "")
         )
         return int(result.scalar_one())
 

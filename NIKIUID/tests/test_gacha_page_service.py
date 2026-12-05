@@ -10,8 +10,8 @@
 import gzip
 import json
 import asyncio
-from pathlib import Path
 from types import SimpleNamespace
+from pathlib import Path
 
 import pytest
 
