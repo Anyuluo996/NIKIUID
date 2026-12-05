@@ -1,7 +1,9 @@
 """共鸣棱镜卡片渲染(白瓷美术馆 × 虹彩琉璃双栏策展版)。
 
 与既有的「典藏名录(羊皮纸)」「横幅详情(深色壁纸)」「共鸣蓝图(CAD工程图)」完全独立:
-- 浅色白瓷画廊基底 + 虹彩光谱棱镜细带 + 竖向圆角矩形立绘框 + 2×2 指标矩阵 + 双列馆藏标本卡
+- 浅色白瓷画廊基底 + 虹彩光谱棱镜细带 + 一行紧凑统计 + 四列紧凑标本卡(不分页, 全部套装一张图)
+- 每套只留: 名称 / 抽数 / 件均 / 进化次数 / 部件圆形图标与抽数
+- 部件图标为圆形容器, 图标下方显示该部件抽数(赠=赠送, ·=未抽到; 旧缓存无明细不伪造)
 - 数据口径完全复用 render_wardrobe_card.build_wardrobe_context，仅做视图派生
 - 兼容新版逐件 clothDetails 缓存与旧版仅套装汇总缓存(不伪造未记录的单件抽数)
 
@@ -29,8 +31,10 @@ from .resource.RESOURCE_PATH import NIKI_TEMPLATES
 
 PRISM_TEMPLATE = "wardrobe_prism.html"
 
-# 双列标本卡每页 8 套(4 行 × 2 列 + 顶部策展焦点区)
-PRISM_PAGE_SIZE = 8
+# 不分页: 全部套装渲染进一张图(四列紧凑网格)，后续套装增多也能一次看全
+PRISM_PAGE_SIZE = 10**9
+# 网格列数
+PRISM_COLUMNS = 4
 PITY_LIMIT = 20
 
 _PIECE_TIERS: tuple[tuple[str, str, str], ...] = (
@@ -95,12 +99,13 @@ def _fmt_date(ts: Any) -> str:
         return ""
 
 
-def _level_badge(level: int) -> tuple[str, str]:
+def _level_badge(level: int) -> tuple[str, str, str]:
+    """星级 → (文案, 样式类, 图标资产名)。图标取 templates/images/icon/{名}.webp。"""
     if level >= 8:
-        return "星冕", "lv8"
+        return "星冕", "lv8", "星冕"
     if level >= 5:
-        return "5★", "lv5"
-    return "4★", "lv4"
+        return "5★", "lv5", "五星"
+    return "4★", "lv4", "四星"
 
 
 def _luck_verdict(avg_draw: float, pool_type: str) -> str:
@@ -139,17 +144,18 @@ def _suit_prism_view(suit: dict[str, Any], index: int, has_global_details: bool)
         first = int(c.get("drawNumFirst", 0) or 0)
         second = int(c.get("drawNumSecond", 0) or 0)
         gift = bool(c.get("gift", False))
+        # num: 图标下方显示的抽数文本。有逐件明细才给真实数字；旧缓存齐套不伪造；未抽到用 · 占位
         if suit_has_details:
             tier = piece_tier(first, gift)
-            label = "赠" if gift else (str(first) if first > 0 else "")
+            num = "赠" if gift else (str(first) if first > 0 else "·")
             lit = first > 0 or gift
         elif is_collected:
             tier = "owned"
-            label = ""
+            num = ""
             lit = True
         else:
             tier = "legacy"
-            label = ""
+            num = "·"
             lit = False
         parts.append(
             {
@@ -160,7 +166,7 @@ def _suit_prism_view(suit: dict[str, Any], index: int, has_global_details: bool)
                 "gift": gift,
                 "lit": lit,
                 "tier": tier,
-                "label": label,
+                "num": num,
             }
         )
 
@@ -185,7 +191,7 @@ def _suit_prism_view(suit: dict[str, Any], index: int, has_global_details: bool)
     evo_count = int(suit.get("evolutionCount", 0) or 0)
     evo_total = int(suit.get("evolutionTotal", 0) or 0)
     level = int(suit.get("level", 5) or 5)
-    lv_text, lv_cls = _level_badge(level)
+    lv_text, lv_cls, lv_icon = _level_badge(level)
 
     return {
         "index": index,
@@ -196,6 +202,7 @@ def _suit_prism_view(suit: dict[str, Any], index: int, has_global_details: bool)
         "level": level,
         "lv_text": lv_text,
         "lv_cls": lv_cls,
+        "lv_icon": lv_icon,
         "img": suit.get("imgUrl", "") or "",
         "draws": draws,
         "avg": avg,
@@ -304,7 +311,7 @@ def build_prism_context(
         _suit_prism_view(suit, (page - 1) * effective_size + i + 1, has_piece_details)
         for i, suit in enumerate(page_suits)
     ]
-    pair_rows = [cards[i : i + 2] for i in range(0, len(cards), 2)]
+    rows = [cards[i : i + PRISM_COLUMNS] for i in range(0, len(cards), PRISM_COLUMNS)]
 
     # 焦点展示：优先当前页第一套已抽过的套装，否则取全筛选第一套
     hero_source = next((s for s in page_suits if s.get("isCollected") or int(s.get("totalDrawNum", 0) or 0) > 0), page_suits[0])
@@ -356,7 +363,8 @@ def build_prism_context(
         "dist_bars": dist_bars,
         "hero": hero,
         "cards": cards,
-        "pair_rows": pair_rows,
+        "rows": rows,
+        "columns": PRISM_COLUMNS,
         "page": page,
         "total_pages": total_pages,
         "page_size": effective_size,

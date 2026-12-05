@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<title>共鸣棱镜 · 琉璃策展档案</title>
+<title>共鸣衣橱</title>
 <style>
 :root {
     --bg-top: #edf2fb;
@@ -137,7 +137,7 @@ h1.brand-title {
 .stylist-avatar {
     inline-size: 40px;
     block-size: 40px;
-    border-radius: 10px;
+    border-radius: 999px;
     border: 2px solid #c7d2fe;
     object-fit: cover;
     background: #e2e8f0;
@@ -457,8 +457,8 @@ h1.brand-title {
 
 .sc-art {
     inline-size: 74px;
-    aspect-ratio: 3 / 4;
-    border-radius: 10px;
+    aspect-ratio: 1 / 1;
+    border-radius: 999px;
     object-fit: cover;
     border: 1px solid var(--border);
     background: #eef2f9;
@@ -477,16 +477,15 @@ h1.brand-title {
     gap: 6px;
 }
 
-.lv-pill {
-    font-size: 10px;
-    font-weight: 700;
-    padding: 2px 7px;
-    border-radius: 6px;
+/* 星级用图片资产: 五星/四星是横向星芒, 星冕是皇冠(比例不同, 单独定高) */
+.lv-ico {
+    display: block;
+    flex: none;
+    block-size: 16px;
+    inline-size: auto;
 }
 
-.lv8 { background: var(--violet-soft); color: var(--violet); border: 1px solid #e9d5ff; }
-.lv5 { background: var(--amber-soft); color: var(--amber); border: 1px solid #fde68a; }
-.lv4 { background: var(--sky-soft); color: var(--sky); border: 1px solid #bae6fd; }
+.lv-ico.crown { block-size: 22px; }
 
 .st-pill {
     font-size: 10px;
@@ -569,31 +568,52 @@ h1.brand-title {
 .mini-strip {
     display: flex;
     flex-wrap: wrap;
-    gap: 3px;
+    gap: 4px;
     flex: 1;
     min-inline-size: 0;
+}
+
+.mcell {
+    inline-size: 22px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
 }
 
 .mtile {
     inline-size: 22px;
     block-size: 22px;
-    border-radius: 5px;
+    border-radius: 999px;
     border: 1px solid #d5deed;
     background: #eef3fa;
     display: flex;
     align-items: center;
     justify-content: center;
-    position: relative;
     overflow: hidden;
 }
 
-.mtile img { inline-size: 18px; block-size: 18px; object-fit: contain; display: block; }
+.mtile img { inline-size: 16px; block-size: 16px; object-fit: contain; display: block; }
 .mtile.dim img { opacity: 0.25; }
 .mtile.lucky { border-color: #34d399; background: #e8faf2; }
 .mtile.mid { border-color: #38bdf8; background: #e8f5fe; }
 .mtile.high { border-color: #fbbf24; background: #fef7e0; }
 .mtile.pity { border-color: #fb7185; background: #ffeef1; }
 .mtile.gift { border-color: #c084fc; background: #f6edff; }
+.mtile.owned { border-color: #cbd8ec; background: #eaf0f9; }
+.mtile.none { border-color: #e2e8f0; background: #f5f7fb; }
+
+.mnum {
+    font-size: 9px;
+    line-height: 11px;
+    block-size: 11px;
+    font-weight: 700;
+    color: #475569;
+    text-align: center;
+}
+
+.mnum.gift { color: #9333ea; }
+.mnum.none { color: #cbd5e1; }
 
 .sc-inspect-btn {
     border: 1px solid var(--border-strong);
@@ -700,8 +720,8 @@ dialog.modal::backdrop {
 
 .dlg-art {
     inline-size: 118px;
-    aspect-ratio: 3 / 4;
-    border-radius: 12px;
+    aspect-ratio: 1 / 1;
+    border-radius: 999px;
     object-fit: cover;
     border: 1px solid var(--border);
     background: #eef2f9;
@@ -752,7 +772,7 @@ dialog.modal::backdrop {
 }
 
 .piece-card.dim { opacity: 0.45; }
-.piece-card img { inline-size: 54px; block-size: 54px; object-fit: contain; display: block; }
+.piece-card img { inline-size: 54px; block-size: 54px; object-fit: contain; display: block; border-radius: 999px; padding: 7px; background: #ffffff; border: 1px solid var(--border); }
 .piece-type { font-size: 11px; color: var(--muted); }
 
 .piece-pulls {
@@ -776,6 +796,32 @@ dialog.modal::backdrop {
 .pb-gift { background: #f3e8ff; color: #6b21a8; }
 .pb-dup { background: #fce7f3; color: #9d174d; }
 .pb-none { background: #e2e8f0; color: #475569; }
+
+.share-item {
+    margin-block: 0 14px;
+    background: var(--bg-top);
+    border-radius: 12px;
+    padding: 8px;
+    text-align: center;
+}
+
+.share-item img {
+    max-inline-size: 100%;
+    block-size: auto;
+    border-radius: 8px;
+    display: block;
+    margin-inline: auto;
+}
+
+.share-item figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin-block-start: 8px;
+    font-size: 12px;
+    color: var(--muted);
+}
 
 .share-preview-wrap {
     background: var(--bg-top);
@@ -844,7 +890,7 @@ dialog.modal::backdrop {
 </head>
 <body>
 
-<div id="loading">正在载入共鸣棱镜档案…</div>
+<div id="loading">正在载入共鸣衣橱…</div>
 
 <div id="expired" hidden>
     <h1>页面已过期或不存在</h1>
@@ -857,12 +903,12 @@ dialog.modal::backdrop {
     <header class="topbar">
         <div>
             <div class="brand-eyebrow mono">PRISM ATELIER // INFINITY NIKKI</div>
-            <h1 class="brand-title">共鸣棱镜 · 琉璃策展档案</h1>
+            <h1 class="brand-title">共鸣衣橱</h1>
             <p class="brand-sub" id="brand-sub">全池数据实时筛选、单件抽数溯源与一键分享导出</p>
         </div>
         <div class="top-actions">
             <div class="stylist-pill" id="stylist-pill"></div>
-            <button type="button" class="btn-primary" id="share-btn">导出棱镜分享图</button>
+            <button type="button" class="btn-primary" id="share-btn">导出衣橱分享图</button>
         </div>
     </header>
 
@@ -936,15 +982,15 @@ dialog.modal::backdrop {
 
 <dialog class="modal" id="share-dialog" aria-labelledby="share-dlg-title">
     <div class="dlg-head">
-        <h2 id="share-dlg-title">棱镜分享图预览</h2>
+        <h2 id="share-dlg-title">衣橱分享图预览</h2>
         <div class="dlg-actions">
-            <button type="button" class="dlg-btn" id="share-dl">下载图片</button>
+            <button type="button" class="dlg-btn" id="share-dl-all">下载全部</button>
             <button type="button" class="dlg-btn close" id="share-close">关闭</button>
         </div>
     </div>
     <div class="dlg-body">
-        <p style="font-size:12px;color:var(--muted);margin-block-end:10px;">长按或点击下载保存当前视图的棱镜档案长图</p>
-        <div class="share-preview-wrap"><img id="share-img" alt="共鸣棱镜分享图预览"></div>
+        <p id="share-tip" style="font-size:12px;color:var(--muted);margin-block-end:10px;">每张图 24 套(3 列 × 8 行)，长按或点击下载保存</p>
+        <div id="share-list"></div>
     </div>
 </dialog>
 
@@ -975,6 +1021,24 @@ dialog.modal::backdrop {
         if (cls) node.className = cls;
         if (text !== null && text !== undefined) node.textContent = text;
         return node;
+    }
+
+    // 资产同源化: payload 里的资产地址可能写死成配置域名/IP, 与用户实际打开页面的
+    // origin 不一致(例如 localhost vs 127.0.0.1)。跨源时 img.crossOrigin 会被 CORS 拦掉,
+    // 分享图 canvas 也会被污染, 图标整片空白。统一改写到当前 origin, 保持同源。
+    var ASSET_PATH_RE = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/]+(\/niki\/gacha\/asset\/.*)$/i;
+    function assetUrl(u) {
+        if (!u) return '';
+        var s = String(u);
+        var m = ASSET_PATH_RE.exec(s);
+        return m ? location.origin + m[1] : s;
+    }
+
+    // 星级图标资产(星冕/五星/四星)
+    function lvIconUrl(level) {
+        var lv = Number(level || 5);
+        var name = lv >= 8 ? '星冕' : (lv >= 5 ? '五星' : '四星');
+        return assetUrl('/niki/gacha/asset/icon/' + encodeURIComponent(name) + '.webp');
     }
 
     var toastTimer = null;
@@ -1056,6 +1120,15 @@ dialog.modal::backdrop {
         return 'pity';
     }
 
+    // 单件抽数文本: 有逐件明细才给真实数字(赠=赠送, ·=未抽到); 旧缓存齐套不伪造, 未抽到用 ·
+    function partNumText(c, hasDetails, suit) {
+        if (hasDetails) {
+            if (c.gift) return '赠';
+            return (c.drawNumFirst || 0) > 0 ? String(c.drawNumFirst) : '·';
+        }
+        return suit.isCollected ? '' : '·';
+    }
+
     function fmtDate(ts) {
         if (!ts) return '';
         var d = new Date(Number(ts) * 1000);
@@ -1081,7 +1154,7 @@ dialog.modal::backdrop {
         pill.textContent = '';
         if (b.avatar) {
             var av = el('img', 'stylist-avatar');
-            av.src = b.avatar;
+            av.src = assetUrl(b.avatar);
             av.alt = '';
             pill.appendChild(av);
         } else {
@@ -1345,7 +1418,7 @@ dialog.modal::backdrop {
         var top = el('div', 'sc-top');
         if (s.preview) {
             var img = el('img', 'sc-art' + (st === 'unpulled' ? ' dim' : ''));
-            img.src = s.preview;
+            img.src = assetUrl(s.preview);
             img.alt = s.name || '套装预览';
             img.loading = 'lazy';
             top.appendChild(img);
@@ -1355,7 +1428,10 @@ dialog.modal::backdrop {
         var head = el('div', 'sc-head');
         var badges = el('div', 'sc-badges');
         var lv = Number(s.level || 5);
-        badges.appendChild(el('span', 'lv-pill ' + (lv >= 8 ? 'lv8' : (lv >= 5 ? 'lv5' : 'lv4')), lv >= 8 ? '星冕' : (lv + '★')));
+        var lvImg = el('img', 'lv-ico' + (lv >= 8 ? ' crown' : ''));
+        lvImg.src = lvIconUrl(lv);
+        lvImg.alt = lv >= 8 ? '星冕' : (lv + '★');
+        badges.appendChild(lvImg);
         var stCls = st === 'owned' ? 'st-ok' : (st === 'partial' ? 'st-part' : 'st-none');
         var stTxt = st === 'owned' ? '已齐套 ✓' : (st === 'partial' ? ('收集中 ' + progNum + '/' + cloths.length) : '未抽取');
         badges.appendChild(el('span', 'st-pill ' + stCls, stTxt));
@@ -1388,18 +1464,21 @@ dialog.modal::backdrop {
         // 3. 页脚单件微型条 + 详情按钮
         var foot = el('footer', 'sc-foot');
         var strip = el('div', 'mini-strip');
-        cloths.slice(0, 11).forEach(function (c) {
+        cloths.forEach(function (c) {
             var tier = hasDetails ? pieceTier(c.drawNumFirst, c.gift) : (s.isCollected ? 'owned' : 'none');
             var lit = hasDetails ? (c.owned || c.gift) : s.isCollected;
+            var cell = el('span', 'mcell');
             var tile = el('span', 'mtile ' + tier + (lit ? '' : ' dim'));
             if (c.image) {
                 var ci = el('img');
-                ci.src = c.image;
+                ci.src = assetUrl(c.image);
                 ci.alt = '';
                 ci.loading = 'lazy';
                 tile.appendChild(ci);
             }
-            strip.appendChild(tile);
+            cell.appendChild(tile);
+            cell.appendChild(el('span', 'mnum mono ' + tier, partNumText(c, hasDetails, s)));
+            strip.appendChild(cell);
         });
         foot.appendChild(strip);
 
@@ -1467,7 +1546,7 @@ dialog.modal::backdrop {
         var hero = el('div', 'dlg-hero');
         if (s.preview) {
             var art = el('img', 'dlg-art');
-            art.src = s.preview;
+            art.src = assetUrl(s.preview);
             art.alt = s.name || '';
             hero.appendChild(art);
         }
@@ -1501,7 +1580,7 @@ dialog.modal::backdrop {
             var card = el('div', 'piece-card' + (lit ? '' : ' dim'));
             if (c.image) {
                 var img = el('img');
-                img.src = c.image;
+                img.src = assetUrl(c.image);
                 img.alt = c.displayType || '';
                 card.appendChild(img);
             }
@@ -1607,12 +1686,13 @@ dialog.modal::backdrop {
         ctx.fillStyle = '#eef2f9';
         ctx.fill();
         ctx.clip();
-        if (img && img.naturalWidth && img.naturalHeight) {
-            var sr = img.naturalWidth / img.naturalHeight;
+        var sz = imgSize(img);
+        if (sz) {
+            var sr = sz.w / sz.h;
             var dr = w / h;
-            var sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
-            if (sr > dr) { sw = sh * dr; sx = (img.naturalWidth - sw) / 2; }
-            else if (sr < dr) { sh = sw / dr; sy = (img.naturalHeight - sh) / 2; }
+            var sx = 0, sy = 0, sw = sz.w, sh = sz.h;
+            if (sr > dr) { sw = sh * dr; sx = (sz.w - sw) / 2; }
+            else if (sr < dr) { sh = sw / dr; sy = (sz.h - sh) / 2; }
             try { ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h); } catch (e) {}
         }
         ctx.restore();
@@ -1622,51 +1702,365 @@ dialog.modal::backdrop {
         ctx.stroke();
     }
 
+    function imgOf(imgMap, url) {
+        return url ? (imgMap[absUrl(assetUrl(url))] || null) : null;
+    }
+
     function isSameOriginUrl(url) {
         try { return new URL(url, location.href).origin === location.origin; }
         catch (e) { return false; }
     }
 
+    function absUrl(u) {
+        try { return new URL(u, location.href).href; }
+        catch (e) { return String(u || ''); }
+    }
+
+    // 页面上已经解码完成的 <img> 直接复用: 省掉一次网络往返 + 解码, 导出大图时最省时间
+    function collectDomImages() {
+        var map = {};
+        var imgs = document.images;
+        for (var i = 0; i < imgs.length; i++) {
+            var im = imgs[i];
+            if (!im.complete || !(im.naturalWidth > 0)) continue;
+            var key = im.currentSrc || im.src;
+            if (key && !map[key]) map[key] = im;
+        }
+        return map;
+    }
+
+    var LOAD_TIMEOUT = 15000;
+    var LOAD_RETRY = 1;
+    var LOAD_CONCURRENCY = 16;
+    var HAS_BITMAP = typeof createImageBitmap === 'function';
+    // 已解码位图缓存: 同一页面会话内重复导出不再重新拉取/解码
+    var bitmapCache = {};
+
     function loadImgs(urls, onProgress) {
         var map = {};
+        var domMap = collectDomImages();
         var missing = [];
         var seen = {};
+        var reused = 0;
         urls.forEach(function (u) {
-            if (u && !seen[u]) { seen[u] = true; missing.push(u); }
+            if (!u) return;
+            // 键统一为同源绝对地址: 调用方给的可能是 payload 里的异源绝对地址
+            var key = absUrl(assetUrl(u));
+            if (seen[key]) return;
+            seen[key] = true;
+            if (domMap[key]) { map[key] = domMap[key]; reused++; return; }
+            if (bitmapCache[key]) { map[key] = bitmapCache[key]; reused++; return; }
+            missing.push(key);
         });
         if (!missing.length) return Promise.resolve(map);
         var done = 0, cursor = 0, total = missing.length;
-        function loadOne(url) {
+
+        function settle(url, img) {
+            if (img) { bitmapCache[url] = img; map[url] = img; }
+            done++;
+            onProgress(done, total, reused);
+        }
+
+        // 同源走 fetch + createImageBitmap: 解码在浏览器线程池里并行, 不占主线程,
+        // 实测比逐张 new Image() 快一倍左右; 异源退回 Image + crossOrigin。
+        function loadOne(url, left) {
+            function retry() {
+                return left > 0 ? loadOne(url, left - 1) : (settle(url, null), Promise.resolve());
+            }
+            if (HAS_BITMAP && isSameOriginUrl(url)) {
+                return fetch(url).then(function (r) {
+                    if (!r.ok) throw new Error('http ' + r.status);
+                    return r.blob();
+                }).then(function (b) {
+                    return createImageBitmap(b);
+                }).then(function (bmp) {
+                    settle(url, bmp);
+                }).catch(retry);
+            }
             return new Promise(function (resolve) {
                 var img = new Image();
-                if (!isSameOriginUrl(url)) img.crossOrigin = 'anonymous';
-                var timer = setTimeout(function () { done++; onProgress(done, total); resolve(); }, 6000);
+                var settled = false;
+                var timer = setTimeout(function () { fail(); }, LOAD_TIMEOUT);
+                function fail() {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    retry().then(resolve);
+                }
                 img.onload = function () {
+                    if (settled) return;
+                    settled = true;
                     clearTimeout(timer);
-                    map[url] = img;
-                    done++;
-                    onProgress(done, total);
+                    settle(url, img);
                     resolve();
                 };
-                img.onerror = function () {
-                    clearTimeout(timer);
-                    done++;
-                    onProgress(done, total);
-                    resolve();
-                };
+                img.onerror = fail;
+                img.crossOrigin = 'anonymous';
                 img.src = url;
             });
         }
+
         function worker() {
             if (cursor >= missing.length) return Promise.resolve();
-            return loadOne(missing[cursor++]).then(worker);
+            return loadOne(missing[cursor++], LOAD_RETRY).then(worker);
         }
         var workers = [];
-        for (var i = 0; i < Math.min(10, missing.length); i++) workers.push(worker());
+        for (var i = 0; i < Math.min(LOAD_CONCURRENCY, missing.length); i++) workers.push(worker());
         return Promise.all(workers).then(function () { return map; });
     }
 
-    var shareUrl = null;
+    // 统一取尺寸: <img> 用 naturalWidth, ImageBitmap 用 width
+    function imgSize(im) {
+        if (!im) return null;
+        var w = im.naturalWidth || im.width || 0;
+        var h = im.naturalHeight || im.height || 0;
+        return (w > 0 && h > 0) ? { w: w, h: h } : null;
+    }
+
+    // 分享图: 四列紧凑网格, 全部套装一张图(不分页); 圆形图标下方为单件抽数
+    var SHARE_COLS = 4;
+    var SHARE_PER = 1e9;
+    var SHARE_ICON = 20;
+    var SHARE_ICON_GAP = 2;
+    var TIER_BG = {
+        lucky: '#e8faf2', mid: '#e8f5fe', high: '#fef7e0', pity: '#ffeef1',
+        gift: '#f6edff', owned: '#eaf0f9', none: '#f5f7fb'
+    };
+    var TIER_BORDER = {
+        lucky: '#34d399', mid: '#38bdf8', high: '#fbbf24', pity: '#fb7185',
+        gift: '#c084fc', owned: '#cbd8ec', none: '#e2e8f0'
+    };
+    var shareUrls = [];
+
+    function revokeShareUrls() {
+        shareUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
+        shareUrls = [];
+    }
+
+    function downloadUrl(url, filename) {
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+    }
+
+    function drawPartIcon(ctx, img, x, y, size, tier, lit) {
+        ctx.save();
+        roundRectPath(ctx, x, y, size, size, size / 2);
+        ctx.fillStyle = TIER_BG[tier] || '#eef3fa';
+        ctx.fill();
+        ctx.clip();
+        if (imgSize(img)) {
+            var pad = 3;
+            try {
+                ctx.globalAlpha = lit ? 1 : 0.25;
+                ctx.drawImage(img, x + pad, y + pad, size - pad * 2, size - pad * 2);
+            } catch (e) {}
+        }
+        ctx.restore();
+        roundRectPath(ctx, x, y, size, size, size / 2);
+        ctx.strokeStyle = TIER_BORDER[tier] || '#d5deed';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
+
+    function drawSharePage(pageItems, pageIdx, pageTotal, totalCount, imgMap, stats, b, d) {
+        var W = 1080;
+        var PAD = 24;
+        var GAP = 8;
+        var ix = PAD + 22;
+        var iw = W - PAD * 2 - 44;
+        var COLS = SHARE_COLS;
+        var CARD_W = Math.floor((iw - GAP * (COLS - 1)) / COLS);
+        var perRow = Math.max(1, Math.floor((CARD_W - 16 + SHARE_ICON_GAP) / (SHARE_ICON + SHARE_ICON_GAP)));
+        var PART_ROW_H = SHARE_ICON + 13;
+        var rows = Math.max(1, Math.ceil(pageItems.length / COLS));
+        // 每行高度按该行最多部件数自适应, 避免整页统一高度留白
+        var rowGeo = [];
+        var curY = 0;
+        for (var ri = 0; ri < rows; ri++) {
+            var maxParts = 0;
+            for (var ci = 0; ci < COLS; ci++) {
+                var rowItem = pageItems[ri * COLS + ci];
+                if (rowItem) maxParts = Math.max(maxParts, (rowItem.suit.cloths || []).length);
+            }
+            var pr = Math.max(1, Math.ceil(maxParts / perRow));
+            var rh = 54 + pr * PART_ROW_H + 8;
+            rowGeo.push({ y: curY, h: rh });
+            curY += rh + GAP;
+        }
+        var H = 126 + (curY - GAP) + 40;
+        var MAX_PIXELS = 14000000, MAX_DIM = 14000;
+        var dpr = Math.min(2, MAX_DIM / Math.max(W, H), Math.sqrt(MAX_PIXELS / (W * H)));
+        dpr = Math.max(0.3, Math.floor(dpr * 100) / 100);
+
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        var ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        ctx.textBaseline = 'top';
+
+        // 背景与画框
+        ctx.fillStyle = '#eef2fb';
+        ctx.fillRect(0, 0, W, H);
+        roundRectPath(ctx, PAD, PAD, W - PAD * 2, H - PAD * 2, 18);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#dfe5f1';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        var grad = ctx.createLinearGradient(PAD, 0, W - PAD, 0);
+        grad.addColorStop(0, '#e879f9');
+        grad.addColorStop(0.35, '#818cf8');
+        grad.addColorStop(0.7, '#38bdf8');
+        grad.addColorStop(1, '#34d399');
+        ctx.fillStyle = grad;
+        ctx.fillRect(PAD + 14, PAD, W - PAD * 2 - 28, 5);
+
+        ctx.fillStyle = '#4f46e5';
+        ctx.font = 'bold 10px ' + MONO;
+        ctx.fillText('PRISM ATELIER // ' + (d.generatedAt || ''), ix, PAD + 20);
+        ctx.fillStyle = '#141824';
+        ctx.font = 'bold 28px ' + SANS;
+        ctx.fillText('共鸣衣橱', ix, PAD + 36);
+
+        // 搭配师头像(正圆)与信息
+        drawCover(ctx, imgOf(imgMap, b.avatar), ix + iw - 190, PAD + 22, 44, 44, 22);
+        ctx.fillStyle = '#141824';
+        ctx.font = 'bold 14px ' + SANS;
+        ctx.fillText(fitText(ctx, b.nickname || '未知', 135), ix + iw - 138, PAD + 24);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '11px ' + MONO;
+        ctx.fillText('UID ' + (b.uid || '—') + ' · Lv.' + (b.level || 0), ix + iw - 138, PAD + 44);
+
+        // 一行紧凑统计(替代原 4 格指标块)
+        ctx.fillStyle = '#64748b';
+        ctx.font = '11px ' + MONO;
+        ctx.fillText(
+            '累计 ' + stats.totalDraws + ' 抽 · 齐套 ' + stats.owned + '/' + stats.total +
+            ' · 均耗 ' + stats.avgDraws + ' 抽/件 · 进化 ' + stats.evoCount + '/' + stats.evoTotal +
+            ' · 共 ' + totalCount + ' 套',
+            ix,
+            PAD + 74
+        );
+
+        // 标本列表
+        var sy = PAD + 100;
+        ctx.fillStyle = '#141824';
+        ctx.font = 'bold 13px ' + SANS;
+        ctx.fillText('馆藏标本清单 (' + totalCount + ' 套)', ix, sy);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '11px ' + SANS;
+        var headNote = '圆形图标下方数字 = 该部件抽数(赠=赠送 · ·=未抽到)';
+        ctx.fillText(headNote, ix + iw - ctx.measureText(headNote).width, sy + 2);
+        sy += 26;
+
+        pageItems.forEach(function (entry, i) {
+            var s = entry.suit;
+            var cloths = s.cloths || [];
+            var hasDetails = cloths.some(function (c) { return (c.drawNumFirst || 0) > 0 || c.gift; });
+            var col = i % COLS;
+            var row = Math.floor(i / COLS);
+            var cx = ix + col * (CARD_W + GAP);
+            var cy = sy + rowGeo[row].y;
+            var CARD_H = rowGeo[row].h;
+            roundRectPath(ctx, cx, cy, CARD_W, CARD_H, 12);
+            ctx.fillStyle = s.isCollected || (s.totalDrawNum || 0) > 0 ? '#ffffff' : '#fafbfd';
+            ctx.fill();
+            ctx.strokeStyle = '#dfe5f1';
+            ctx.stroke();
+
+            drawCover(ctx, imgOf(imgMap, s.preview), cx + 8, cy + 8, 40, 40, 20);
+            var tx = cx + 56;
+            var tw = CARD_W - 64;
+            // 星级标(图片资产; 星冕皇冠与五星/四星横向星芒比例不同, 单独定高)
+            var lvNum = Number(s.level || 5);
+            var lvImg = imgOf(imgMap, lvIconUrl(lvNum));
+            var lvH = lvNum >= 8 ? 15 : 11;
+            var lvW = lvNum >= 8 ? 20 : 38;
+            var lvSz = imgSize(lvImg);
+            if (lvSz) {
+                lvW = Math.round(lvH * lvSz.w / lvSz.h);
+                try { ctx.drawImage(lvImg, tx, cy + 9 + (13 - lvH) / 2, lvW, lvH); } catch (e) {}
+            }
+            ctx.fillStyle = '#141824';
+            ctx.font = 'bold 12px ' + SANS;
+            ctx.fillText(fitText(ctx, s.name || '未知套装', tw - lvW - 4), tx + lvW + 4, cy + 9);
+
+            var evo = sanitizeEvo(s);
+            var numLine = (s.totalDrawNum || 0) + '抽 均' + (s.avgDrawNum || 0);
+            if (evo.total > 0) numLine += ' 进化' + evo.count + '/' + evo.total;
+            ctx.fillStyle = '#475569';
+            ctx.font = '10px ' + MONO;
+            ctx.fillText(fitText(ctx, numLine, tw), tx, cy + 26);
+
+            // 部件圆形图标 + 下方抽数
+            var py = cy + 54;
+            cloths.forEach(function (c, pi) {
+                var pcol = pi % perRow;
+                var prow = Math.floor(pi / perRow);
+                var px = cx + 8 + pcol * (SHARE_ICON + SHARE_ICON_GAP);
+                var ppy = py + prow * PART_ROW_H;
+                var tier = hasDetails ? pieceTier(c.drawNumFirst, c.gift) : (s.isCollected ? 'owned' : 'none');
+                var lit = hasDetails ? (c.owned || c.gift) : s.isCollected;
+                drawPartIcon(ctx, imgOf(imgMap, c.image), px, ppy, SHARE_ICON, tier, lit);
+                var numTxt = partNumText(c, hasDetails, s);
+                if (numTxt) {
+                    ctx.fillStyle = tier === 'gift' ? '#9333ea' : (tier === 'none' ? '#cbd5e1' : '#475569');
+                    ctx.font = 'bold 9px ' + MONO;
+                    ctx.textAlign = 'center';
+                    ctx.fillText(numTxt, px + SHARE_ICON / 2, ppy + SHARE_ICON + 1);
+                    ctx.textAlign = 'left';
+                }
+            });
+        });
+
+        return canvas;
+    }
+
+    function renderShareDialog(blobs, b, total) {
+        revokeShareUrls();
+        var list = document.getElementById('share-list');
+        list.textContent = '';
+        var nameBase = 'NIKI-PRISM-' + (b.uid || 'share');
+        blobs.forEach(function (blob, i) {
+            var url = URL.createObjectURL(blob);
+            shareUrls.push(url);
+            var fig = el('figure', 'share-item');
+            var img = el('img');
+            img.src = url;
+            img.alt = '共鸣衣橱分享图 第 ' + (i + 1) + ' 张';
+            fig.appendChild(img);
+            var cap = el('figcaption');
+            cap.appendChild(el('span', 'mono', '第 ' + (i + 1) + ' / ' + blobs.length + ' 张'));
+            var dl = el('button', 'dlg-btn', '下载这张');
+            dl.type = 'button';
+            dl.addEventListener('click', function () {
+                downloadUrl(url, nameBase + '-' + (i + 1) + '.png');
+            });
+            cap.appendChild(dl);
+            fig.appendChild(cap);
+            list.appendChild(fig);
+        });
+        var all = document.getElementById('share-dl-all');
+        all.onclick = function () {
+            blobs.forEach(function (blob, i) {
+                setTimeout(function () {
+                    downloadUrl(shareUrls[i], nameBase + '-' + (i + 1) + '.png');
+                }, i * 250);
+            });
+        };
+        var tip = '全部 ' + total + ' 套合成一张图(' + SHARE_COLS + ' 列)，圆形图标下方为单件抽数；长按或点击下载保存';
+        if (total > 300) tip += '。套装较多，图片会很长，可先筛选再导出';
+        document.getElementById('share-tip').textContent = tip;
+        var dlg = document.getElementById('share-dialog');
+        if (!dlg.open) dlg.showModal();
+    }
+
     function exportShareImage() {
         if (!state.data || state.sharing) return;
         state.sharing = true;
@@ -1674,157 +2068,55 @@ dialog.modal::backdrop {
         btn.disabled = true;
 
         var items = state.visibleList;
+        if (!items.length) {
+            state.sharing = false;
+            btn.disabled = false;
+            toast('当前没有可导出的套装');
+            return;
+        }
         var stats = computeStats(poolSuitsFor(state.poolKey));
         var d = state.data;
         var b = d.base || {};
-        var urls = [];
-        if (b.avatar) urls.push(b.avatar);
-        items.forEach(function (e) { if (e.suit.preview) urls.push(e.suit.preview); });
+        var pages = [];
+        for (var i = 0; i < items.length; i += SHARE_PER) {
+            pages.push(items.slice(i, i + SHARE_PER));
+        }
+        var baseUrls = [lvIconUrl(8), lvIconUrl(5), lvIconUrl(4)];
+        if (b.avatar) baseUrls.push(b.avatar);
 
-        toast('正在加载封面图片…', true);
-        loadImgs(urls, function (done, total) {
-            toast('准备分享素材 (' + done + '/' + total + ')…', true);
-        }).then(function (imgMap) {
-            var W = 880;
-            var PAD = 24;
-            var COLS = 2;
-            var GAP = 12;
-            var CARD_W = Math.floor((W - PAD * 2 - 44 - GAP) / COLS);
-            var CARD_H = 122;
-            var rows = Math.max(1, Math.ceil(items.length / COLS));
-            var H = 260 + rows * (CARD_H + GAP) + 54;
-            var MAX_PIXELS = 14000000, MAX_DIM = 14000;
-            var dpr = Math.min(2, MAX_DIM / Math.max(W, H), Math.sqrt(MAX_PIXELS / (W * H)));
-            dpr = Math.max(0.3, Math.floor(dpr * 100) / 100);
-
-            var canvas = document.createElement('canvas');
-            canvas.width = Math.round(W * dpr);
-            canvas.height = Math.round(H * dpr);
-            var ctx = canvas.getContext('2d');
-            ctx.scale(dpr, dpr);
-            ctx.textBaseline = 'top';
-
-            // 背景与画框
-            ctx.fillStyle = '#eef2fb';
-            ctx.fillRect(0, 0, W, H);
-            roundRectPath(ctx, PAD, PAD, W - PAD * 2, H - PAD * 2, 18);
-            ctx.fillStyle = '#ffffff';
-            ctx.fill();
-            ctx.strokeStyle = '#dfe5f1';
-            ctx.lineWidth = 1;
-            ctx.stroke();
-
-            var grad = ctx.createLinearGradient(PAD, 0, W - PAD, 0);
-            grad.addColorStop(0, '#e879f9');
-            grad.addColorStop(0.35, '#818cf8');
-            grad.addColorStop(0.7, '#38bdf8');
-            grad.addColorStop(1, '#34d399');
-            ctx.fillStyle = grad;
-            ctx.fillRect(PAD + 14, PAD, W - PAD * 2 - 28, 5);
-
-            var ix = PAD + 22;
-            var iw = W - PAD * 2 - 44;
-            ctx.fillStyle = '#4f46e5';
-            ctx.font = 'bold 10px ' + MONO;
-            ctx.fillText('PRISM ATELIER // ' + (d.generatedAt || ''), ix, PAD + 20);
-            ctx.fillStyle = '#141824';
-            ctx.font = 'bold 28px ' + SANS;
-            ctx.fillText('共鸣棱镜 · 琉璃策展档案', ix, PAD + 36);
-
-            // 搭配师头像与信息
-            drawCover(ctx, b.avatar ? imgMap[b.avatar] : null, ix + iw - 190, PAD + 22, 44, 44, 10);
-            ctx.fillStyle = '#141824';
-            ctx.font = 'bold 14px ' + SANS;
-            ctx.fillText(fitText(ctx, b.nickname || '未知', 135), ix + iw - 138, PAD + 24);
-            ctx.fillStyle = '#64748b';
-            ctx.font = '11px ' + MONO;
-            ctx.fillText('UID ' + (b.uid || '—') + ' · Lv.' + (b.level || 0), ix + iw - 138, PAD + 44);
-
-            // 4 个 KPI 块
-            var kw = Math.floor((iw - 30) / 4);
-            var kpis = [
-                ['累计投入', String(stats.totalDraws) + ' 抽'],
-                ['齐套进度', stats.owned + ' / ' + stats.total],
-                ['单件均耗', String(stats.avgDraws) + ' 抽'],
-                ['累计进化', stats.evoCount + ' / ' + stats.evoTotal]
-            ];
-            kpis.forEach(function (kp, ki) {
-                var kx = ix + ki * (kw + 10);
-                var ky = PAD + 90;
-                roundRectPath(ctx, kx, ky, kw, 62, 12);
-                ctx.fillStyle = '#f7f9fd';
-                ctx.fill();
-                ctx.strokeStyle = '#e2e8f4';
-                ctx.stroke();
-                ctx.fillStyle = '#64748b';
-                ctx.font = '10px ' + SANS;
-                ctx.fillText(kp[0], kx + 12, ky + 11);
-                ctx.fillStyle = '#141824';
-                ctx.font = 'bold 19px ' + MONO;
-                ctx.fillText(kp[1], kx + 12, ky + 30);
+        var idx = 0;
+        var blobs = [];
+        function nextPage() {
+            if (idx >= pages.length) return Promise.resolve(blobs);
+            var pageItems = pages[idx];
+            var pageNo = idx + 1;
+            var urls = baseUrls.slice();
+            pageItems.forEach(function (e) {
+                if (e.suit.preview) urls.push(e.suit.preview);
+                (e.suit.cloths || []).forEach(function (c) { if (c.image) urls.push(c.image); });
             });
+            // 进度提示节流: 每张图都写 DOM 会拖慢上千张图的加载
+            var lastTick = 0;
+            return loadImgs(urls, function (done, total, reused) {
+                var now = Date.now();
+                if (done < total && now - lastTick < 150) return;
+                lastTick = now;
+                toast('准备分享素材 第 ' + pageNo + '/' + pages.length + ' 张 (复用 ' + reused + ' · 加载 ' + done + '/' + total + ')…', true);
+            }).then(function (imgMap) {
+                var canvas = drawSharePage(pageItems, idx, pages.length, items.length, imgMap, stats, b, d);
+                idx++;
+                return new Promise(function (resolve) {
+                    canvas.toBlob(function (blob) { blobs.push(blob); resolve(); }, 'image/png');
+                });
+            }).then(nextPage);
+        }
 
-            // 标本列表
-            var sy = PAD + 172;
-            ctx.fillStyle = '#141824';
-            ctx.font = 'bold 13px ' + SANS;
-            ctx.fillText('馆藏标本清单 (' + items.length + ' 套)', ix, sy);
-            sy += 26;
-
-            items.forEach(function (entry, i) {
-                var s = entry.suit;
-                var col = i % COLS;
-                var row = Math.floor(i / COLS);
-                var cx = ix + col * (CARD_W + GAP);
-                var cy = sy + row * (CARD_H + GAP);
-                roundRectPath(ctx, cx, cy, CARD_W, CARD_H, 12);
-                ctx.fillStyle = s.isCollected || (s.totalDrawNum || 0) > 0 ? '#ffffff' : '#fafbfd';
-                ctx.fill();
-                ctx.strokeStyle = '#dfe5f1';
-                ctx.stroke();
-
-                drawCover(ctx, s.preview ? imgMap[s.preview] : null, cx + 10, cy + 12, 70, 96, 9);
-                var tx = cx + 92;
-                var tw = CARD_W - 104;
-                ctx.fillStyle = '#141824';
-                ctx.font = 'bold 14px ' + SANS;
-                ctx.fillText(fitText(ctx, s.name || '未知套装', tw), tx, cy + 14);
-                ctx.fillStyle = '#64748b';
-                ctx.font = '11px ' + SANS;
-                ctx.fillText(fitText(ctx, s.pool || '', tw), tx, cy + 35);
-                ctx.fillStyle = '#141824';
-                ctx.font = 'bold 17px ' + MONO;
-                var drawLabel = (s.totalDrawNum || 0) + ' 抽';
-                ctx.fillText(drawLabel, tx, cy + 60);
-                var dw = ctx.measureText(drawLabel).width;
-                ctx.fillStyle = '#475569';
-                ctx.font = '11px ' + MONO;
-                ctx.fillText('均 ' + (s.avgDrawNum || 0) + ' 抽/件', tx + dw + 12, cy + 64);
-
-                var stTxt = s.isCollected ? '已齐套 ✓' : ((s.totalDrawNum || 0) > 0 ? '收集中' : '未抽取');
-                ctx.fillStyle = s.isCollected ? '#0f766e' : '#64748b';
-                ctx.font = 'bold 11px ' + SANS;
-                ctx.fillText(stTxt, tx, cy + 90);
-            });
-
-            canvas.toBlob(function (blob) {
-                if (shareUrl) URL.revokeObjectURL(shareUrl);
-                shareUrl = URL.createObjectURL(blob);
-                document.getElementById('share-img').src = shareUrl;
-                var dl = document.getElementById('share-dl');
-                dl.onclick = function () {
-                    var a = document.createElement('a');
-                    a.href = shareUrl;
-                    a.download = 'NIKI-PRISM-' + (b.uid || 'share') + '.png';
-                    document.body.appendChild(a);
-                    a.click();
-                    a.remove();
-                };
-                document.getElementById('share-dialog').showModal();
-                state.sharing = false;
-                btn.disabled = false;
-                toast('棱镜分享图已生成');
-            }, 'image/png');
+        toast('正在生成衣橱分享图…', true);
+        nextPage().then(function () {
+            renderShareDialog(blobs, b, items.length);
+            state.sharing = false;
+            btn.disabled = false;
+            toast('已生成 ' + blobs.length + ' 张衣橱分享图');
         }).catch(function () {
             state.sharing = false;
             btn.disabled = false;

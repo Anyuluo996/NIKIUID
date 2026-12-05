@@ -8,6 +8,7 @@ ww-login /waves/gacha 协议(数据带 TTL, 资产固定路径长缓存):
 - GET /niki/gacha/{token}/data           全量抽取数据(no-store)
 - GET /niki/gacha/asset/cloth/{fname}    单件图标(固定路径, max-age 7 天)
 - GET /niki/gacha/asset/suit/{fname}     套装预览(固定路径, max-age 7 天)
+- GET /niki/gacha/asset/icon/{fname}     星级等模板内置图标(随插件分发, max-age 7 天)
 - GET /niki/gacha/asset/avatar/{uid}.png 用户头像(max-age 1 天)
 
 静态资产按内容文件名固定路径, 跨 token / 跨用户可命中浏览器与反代缓存;
@@ -43,7 +44,7 @@ from ..utils.render_wardrobe_card import (
     CLOTHS_DIR,
     build_wardrobe_context,
 )
-from ..utils.resource.RESOURCE_PATH import NIKI_TEMPLATES, USER_DATA_PATH
+from ..utils.resource.RESOURCE_PATH import NIKI_TEMPLATES, TEMPLATE_PATH, USER_DATA_PATH
 from ..utils.services.image_service import (
     WEBP_SUITS_DIR,
     WEBP_CLOTHS_DIR,
@@ -352,7 +353,7 @@ async def create_prism_page(
 ) -> tuple[bool, str]:
     """生成棱镜版临时页面: 与默认页面共用 payload, 换用棱镜策展模板(本地模式专用)。"""
     if _external_transport():
-        return False, "棱镜页面目前仅本地模式可用(外置 niki-login 服务尚未同步棱镜模板), 请改用 nk抽卡页面"
+        return False, "衣橱页面目前仅本地模式可用(外置 niki-login 服务尚未同步该模板), 请改用 nk抽卡页面"
 
     ok, res = await _create_local_page_token(data, login_info, get_user_dir_fn, "niki棱镜页面")
     if not ok:
@@ -361,8 +362,8 @@ async def create_prism_page(
     url = f"{base_url}/niki/gacha/{token}/prism"
     logger.info(f"[niki棱镜页面] 已生成 token={token[:6]}*** pools={pool_count}")
     return True, (
-        f"棱镜抽卡页面已生成(10分钟内有效):\n{url}\n"
-        "网页内可按卡池分栏、状态筛选、多维度排序、弹窗查看单件明细并导出棱镜分享图"
+        f"衣橱抽卡页面已生成(10分钟内有效):\n{url}\n"
+        "网页内可按卡池分栏、状态筛选、多维度排序、弹窗查看单件明细并导出衣橱分享图"
     )
 
 
@@ -454,6 +455,21 @@ async def niki_gacha_asset_cloth(fname: str):
 async def niki_gacha_asset_suit(fname: str):
     """套装预览图(WebP 压缩资产, 固定路径长缓存; .png 兼容旧页面)。"""
     return await _serve_icon(fname, SUITS_DIR, WEBP_SUITS_DIR)
+
+
+@app.get("/niki/gacha/asset/icon/{fname}")
+async def niki_gacha_asset_icon(fname: str):
+    """星级等模板内置图标(随插件分发的只读资产, 固定路径长缓存)。"""
+    if not _safe_fname(fname) or not fname.lower().endswith((".webp", ".png")):
+        return JSONResponse({"error": "bad_request"}, status_code=400)
+    path = TEMPLATE_PATH / "images" / "icon" / fname
+    if not path.is_file():
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return FileResponse(
+        path,
+        media_type="image/webp" if fname.lower().endswith(".webp") else "image/png",
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
 
 
 @app.get("/niki/gacha/asset/avatar/{uid}.png")

@@ -150,9 +150,10 @@ class TestPrismContextAndRender:
         assert ctx1["has_piece_details"] is True
         assert ctx1["total_pages"] == 2
         assert len(ctx1["cards"]) == 2
-        assert len(ctx1["pair_rows"]) == 1
+        assert len(ctx1["rows"]) == 1
         assert ctx1["cards"][0]["lv_cls"] == "lv8"
         assert ctx1["cards"][0]["lv_text"] == "星冕"
+        assert ctx1["cards"][0]["lv_icon"] == "星冕"
 
         # 分布统计必须覆盖全部 3 套(8+4+10 = 22 件中 21 件已出), 不能只算第 1 页
         dist_map = {b["key"]: b["count"] for b in ctx1["dist_bars"]}
@@ -183,7 +184,12 @@ class TestPrismContextAndRender:
 
         async def fake_render(html, pool="", num=0):
             calls.append(len(html))
-            assert "共鸣棱镜" in html
+            assert "共鸣衣橱" in html
+            # 星级用图片资产, 不再是文字胶囊
+            assert "images/icon/" in html and "lv-ico" in html and "lv-tag" not in html
+            # 四列紧凑标本卡 + 圆形部件图标 + 图标下方抽数 + 进化次数
+            assert "pcell" in html and "pnum" in html and "sp-evo" in html
+            assert "border-radius: 999px" in html
             return b"PNG_BYTES"
 
         async def _no_dl(*args, **kwargs):
@@ -195,6 +201,36 @@ class TestPrismContextAndRender:
         b2 = asyncio.run(rp_card.render_prism_card(data, "limited_5", LOGIN_INFO, None, fake_render, "drawn", 1))
         assert b1 == b"PNG_BYTES" and b2 == b"PNG_BYTES"
         assert len(calls) == 1
+
+
+class TestPrismPartNumbers:
+    def test_no_pagination_all_suits_in_one_image(self):
+        # 不分页: 全部套装一张图, 四列网格
+        assert rp_card.PRISM_PAGE_SIZE >= 10**6
+        assert rp_card.PRISM_COLUMNS == 4
+        suits = [_suit(str(800 + i)) for i in range(7)]
+        ctx = rp_card.build_prism_context(_data(suits), "limited_5", LOGIN_INFO, None, "all")
+        assert ctx is not None
+        assert ctx["total_pages"] == 1
+        assert len(ctx["cards"]) == 7
+        assert [len(r) for r in ctx["rows"]] == [4, 3]
+        assert ctx["columns"] == 4
+
+    def test_num_text_for_details_and_legacy_cache(self):
+        suits = [
+            _suit("701", cloths=[_cloth(0, first=7), _cloth(1, first=20), _cloth(2, first=0, gift=True), _cloth(3, first=0)]),
+            _suit("702", with_details=False),
+            _suit("703", with_details=False, draws=0, avg=0.0),
+        ]
+        ctx = rp_card.build_prism_context(_data(suits, owned_ids=["702"]), "limited_5", LOGIN_INFO, None, "all")
+        assert ctx is not None
+        assert len(ctx["rows"]) == 1
+        # 有逐件明细: 真实抽数 / 赠送 / 未抽到占位
+        assert [p["num"] for p in ctx["cards"][0]["parts"]] == ["7", "20", "赠", "·"]
+        # 旧缓存已齐套: 不伪造单件抽数
+        assert all(p["num"] == "" for p in ctx["cards"][1]["parts"])
+        # 旧缓存未抽到: 占位
+        assert all(p["num"] == "·" for p in ctx["cards"][2]["parts"])
 
 
 class TestPrismWebPage:
@@ -213,7 +249,7 @@ class TestPrismWebPage:
         resp = asyncio.run(page_router.niki_gacha_page_prism(token))
         assert resp.status_code == 200
         assert resp.headers.get("cache-control") == "no-store"
-        assert "共鸣棱镜" in resp.body.decode("utf-8")
+        assert "共鸣衣橱" in resp.body.decode("utf-8")
 
         expired = asyncio.run(page_router.niki_gacha_page_prism("missing-token-xyz"))
         assert "页面已过期" in expired.body.decode("utf-8")
@@ -228,3 +264,9 @@ class TestPrismWebPage:
         html = NIKI_TEMPLATES.get_template("niki_gacha_page_prism.html").render()
         assert "/prism" in html and "+ '/data'" in html
         assert "\u25d0" not in html and "\u2726" not in html
+        # 页面: 圆形图标 + 部件抽数 + 3 列 × 8 行分享图
+        assert "mcell" in html and "mnum" in html and "partNumText" in html
+        assert "SHARE_COLS = 4" in html and "SHARE_PER = 1e9" in html
+        assert "drawPartIcon" in html and "share-list" in html
+        # 资产同源化 + 星级图标资产 + 复用已解码 DOM 图
+        assert "assetUrl" in html and "lvIconUrl" in html and "collectDomImages" in html

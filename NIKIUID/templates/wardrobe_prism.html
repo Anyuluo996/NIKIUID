@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>共鸣棱镜 · 琉璃策展手札</title>
+    <title>共鸣衣橱 · 琉璃策展手札</title>
     <style>
         * {
             margin: 0;
@@ -17,7 +17,7 @@
 
         body {
             width: 840px;
-            padding: 20px;
+            padding: 16px;
             background: linear-gradient(155deg, #eef2fb 0%, #f7f6fc 48%, #edf6f8 100%);
             color: #141824;
         }
@@ -25,28 +25,27 @@
         .frame {
             background: #ffffff;
             border: 1px solid #dfe5f1;
-            border-radius: 20px;
+            border-radius: 18px;
             overflow: hidden;
         }
 
-        /* 顶部棱镜光谱条 */
         .prism-ribbon {
-            height: 6px;
+            height: 5px;
             width: 100%;
             background: linear-gradient(90deg, #e879f9 0%, #818cf8 34%, #38bdf8 68%, #34d399 100%);
         }
 
         .inner {
-            padding: 20px 22px 18px;
+            padding: 14px 16px 12px;
         }
 
-        /* 页头：左画廊题签 + 右搭配师名牌 */
+        /* 页头：左题签 + 一行统计，右搭配师 */
         .header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 16px;
-            padding-bottom: 16px;
+            gap: 14px;
+            padding-bottom: 10px;
             border-bottom: 1px solid #e7ecf5;
         }
 
@@ -55,30 +54,22 @@
             min-width: 0;
         }
 
-        .eyebrow {
-            font-size: 10px;
-            font-weight: 700;
-            letter-spacing: 3px;
-            color: #6366f1;
-        }
-
         .title-row {
             display: flex;
             align-items: baseline;
-            gap: 12px;
-            margin-top: 4px;
+            gap: 10px;
         }
 
         .main-title {
-            font-size: 32px;
+            font-size: 24px;
             font-weight: 700;
-            letter-spacing: 4px;
+            letter-spacing: 3px;
             color: #141824;
-            line-height: 38px;
+            line-height: 30px;
         }
 
         .sub-title {
-            font-size: 12px;
+            font-size: 11px;
             color: #64748b;
             letter-spacing: 1px;
         }
@@ -86,14 +77,14 @@
         .badge-row {
             display: flex;
             align-items: center;
-            gap: 8px;
-            margin-top: 8px;
+            gap: 6px;
+            margin-top: 5px;
         }
 
         .pill {
-            font-size: 11px;
+            font-size: 10px;
             font-weight: 600;
-            padding: 3px 10px;
+            padding: 2px 8px;
             border-radius: 999px;
             border: 1px solid #dde3f0;
             background: #f8faff;
@@ -106,404 +97,74 @@
             color: #4338ca;
         }
 
-        .pill.page {
-            background: #f0fdfa;
-            border-color: #99f6e4;
-            color: #0f766e;
+        .stat-line {
+            margin-top: 5px;
+            font-size: 10px;
+            color: #64748b;
+            white-space: nowrap;
+            overflow: hidden;
+        }
+
+        .stat-line b {
+            color: #141824;
+            font-weight: 700;
         }
 
         .stylist-card {
             display: flex;
             align-items: center;
-            gap: 12px;
-            padding: 10px 14px;
+            gap: 10px;
+            padding: 7px 12px;
             background: #f7f9fd;
             border: 1px solid #e2e8f4;
-            border-radius: 14px;
+            border-radius: 12px;
             flex: 0 0 auto;
         }
 
         .avatar {
-            width: 48px;
-            height: 48px;
-            border-radius: 12px;
+            width: 40px;
+            height: 40px;
+            border-radius: 999px;
             border: 2px solid #c7d2fe;
             object-fit: cover;
             background: #e2e8f0;
         }
 
         .stylist-info {
-            min-width: 110px;
-            max-width: 185px;
-        }
-
-        .stylist-role {
-            font-size: 9px;
-            letter-spacing: 2px;
-            color: #8492a6;
-            font-weight: 700;
+            min-width: 96px;
+            max-width: 160px;
         }
 
         .stylist-name {
-            font-size: 16px;
+            font-size: 14px;
             font-weight: 700;
             color: #141824;
-            margin-top: 1px;
             white-space: nowrap;
             overflow: hidden;
         }
 
         .stylist-uid {
-            font-size: 11px;
-            color: #64748b;
-            margin-top: 2px;
-        }
-
-        /* 焦点 Bento 区：左主展示卡 + 右 2x2 指标与分布条 */
-        .hero-bento {
-            display: flex;
-            gap: 14px;
-            margin-top: 16px;
-        }
-
-        .hero-left {
-            flex: 0 0 368px;
-            display: flex;
-            gap: 14px;
-            padding: 14px;
-            border-radius: 16px;
-            background: linear-gradient(145deg, #f8faff 0%, #f5f3ff 55%, #f0f9ff 100%);
-            border: 1px solid #dce4f5;
-        }
-
-        .hero-frame {
-            flex: 0 0 124px;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-        }
-
-        .hero-img {
-            width: 124px;
-            height: 168px;
-            border-radius: 12px;
-            object-fit: cover;
-            border: 2px solid #ffffff;
-            background: #e9eef8;
-        }
-
-        .hero-img.dim {
-            opacity: 0.4;
-        }
-
-        .hero-body {
-            flex: 1;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-        }
-
-        .hero-kicker {
             font-size: 10px;
-            font-weight: 700;
-            letter-spacing: 2px;
-            color: #7c3aed;
-        }
-
-        .hero-name {
-            font-size: 20px;
-            font-weight: 700;
-            color: #141824;
-            line-height: 25px;
-            margin-top: 4px;
-        }
-
-        .hero-pool {
-            font-size: 11px;
             color: #64748b;
-            margin-top: 3px;
+            margin-top: 1px;
         }
 
-        .hero-tags {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            margin-top: 8px;
-            flex-wrap: wrap;
-        }
-
-        .lv-tag {
-            font-size: 10px;
-            font-weight: 700;
-            padding: 2px 7px;
-            border-radius: 6px;
-        }
-
-        .lv-tag.lv8 {
-            background: #fdf4ff;
-            color: #a21caf;
-            border: 1px solid #f0abfc;
-        }
-
-        .lv-tag.lv5 {
-            background: #fffbeb;
-            color: #b45309;
-            border: 1px solid #fde68a;
-        }
-
-        .lv-tag.lv4 {
-            background: #f0f9ff;
-            color: #0369a1;
-            border: 1px solid #bae6fd;
-        }
-
-        .status-tag {
-            font-size: 10px;
-            font-weight: 700;
-            padding: 2px 8px;
-            border-radius: 6px;
-        }
-
-        .status-tag.ok {
-            background: #ecfdf5;
-            color: #047857;
-            border: 1px solid #a7f3d0;
-        }
-
-        .status-tag.part {
-            background: #fff7ed;
-            color: #c2410c;
-            border: 1px solid #fed7aa;
-        }
-
-        .status-tag.none {
-            background: #f1f5f9;
-            color: #64748b;
-            border: 1px solid #cbd5e1;
-        }
-
-        .hero-metrics {
-            display: flex;
-            gap: 8px;
+        /* 四列紧凑标本卡：全部套装一张图 */
+        .grid {
             margin-top: 10px;
-            padding-top: 10px;
-            border-top: 1px dashed #d8e0ef;
         }
 
-        .hm-cell {
-            flex: 1;
-        }
-
-        .hm-num {
-            font-size: 18px;
-            font-weight: 700;
-            color: #141824;
-            line-height: 22px;
-        }
-
-        .hm-num small {
-            font-size: 10px;
-            color: #64748b;
-            font-weight: 400;
-        }
-
-        .hm-k {
-            font-size: 9px;
-            color: #64748b;
-            margin-top: 2px;
-        }
-
-        .hero-right {
-            flex: 1;
-            min-width: 0;
+        .row {
             display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-
-        .kpi-row {
-            display: flex;
-            gap: 10px;
-        }
-
-        .kpi-box {
-            flex: 1;
-            min-width: 0;
-            padding: 10px 12px;
-            border-radius: 12px;
-            background: #f9fafc;
-            border: 1px solid #e3e8f2;
-        }
-
-        .kpi-k {
-            font-size: 10px;
-            color: #64748b;
-            letter-spacing: 1px;
-        }
-
-        .kpi-v {
-            font-size: 22px;
-            font-weight: 700;
-            color: #141824;
-            line-height: 26px;
-            margin-top: 2px;
-        }
-
-        .kpi-v small {
-            font-size: 12px;
-            font-weight: 400;
-            color: #8492a6;
-        }
-
-        .kpi-s {
-            font-size: 10px;
-            color: #6366f1;
-            margin-top: 2px;
-            white-space: nowrap;
-            overflow: hidden;
-        }
-
-        .dist-card {
-            flex: 1;
-            padding: 10px 12px;
-            border-radius: 12px;
-            background: #f9fafc;
-            border: 1px solid #e3e8f2;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-        }
-
-        .dist-head {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .dist-title {
-            font-size: 11px;
-            font-weight: 700;
-            color: #334155;
-        }
-
-        .dist-sub {
-            font-size: 10px;
-            color: #64748b;
-        }
-
-        .dist-track {
-            display: flex;
-            height: 10px;
-            border-radius: 999px;
-            overflow: hidden;
-            background: #e8edf6;
-            gap: 2px;
-            margin: 8px 0 6px;
-        }
-
-        .dist-seg {
-            height: 100%;
-            min-width: 4px;
-        }
-
-        .dist-legend {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-        }
-
-        .dl-item {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            font-size: 10px;
-            color: #475569;
-        }
-
-        .dl-dot {
-            width: 7px;
-            height: 7px;
-            border-radius: 2px;
-        }
-
-        /* 极值高光条 */
-        .spotlight-strip {
-            display: flex;
-            gap: 10px;
-            margin-top: 12px;
-        }
-
-        .spot-pill {
-            flex: 1;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 8px 12px;
-            border-radius: 10px;
-            background: #f8faff;
-            border: 1px solid #e4e9f4;
-            font-size: 11px;
-        }
-
-        .spot-k {
-            color: #64748b;
-            font-weight: 600;
-        }
-
-        .spot-v {
-            color: #141824;
-            font-weight: 700;
-        }
-
-        /* 陈列区标题 */
-        .sec-head {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-top: 16px;
-            margin-bottom: 10px;
-        }
-
-        .sec-left {
-            display: flex;
-            align-items: center;
             gap: 8px;
-        }
-
-        .sec-bar {
-            width: 4px;
-            height: 15px;
-            border-radius: 2px;
-            background: linear-gradient(180deg, #818cf8, #38bdf8);
-        }
-
-        .sec-title {
-            font-size: 14px;
-            font-weight: 700;
-            color: #141824;
-            letter-spacing: 1px;
-        }
-
-        .sec-meta {
-            font-size: 11px;
-            color: #64748b;
-        }
-
-        /* 双列标本卡片 */
-        .pair-row {
-            display: flex;
-            gap: 12px;
-            margin-bottom: 12px;
+            margin-bottom: 6px;
         }
 
         .specimen {
             flex: 1;
             min-width: 0;
-            display: flex;
-            gap: 12px;
-            padding: 12px;
-            border-radius: 14px;
+            padding: 8px;
+            border-radius: 10px;
             background: #ffffff;
             border: 1px solid #e2e8f3;
         }
@@ -513,22 +174,22 @@
             border-style: dashed;
         }
 
-        .specimen-spacer {
+        .spacer {
             flex: 1;
             min-width: 0;
         }
 
-        .sp-art-wrap {
-            flex: 0 0 72px;
+        .sp-top {
             display: flex;
-            flex-direction: column;
             align-items: center;
+            gap: 8px;
         }
 
         .sp-art {
-            width: 72px;
-            height: 98px;
-            border-radius: 10px;
+            flex: 0 0 40px;
+            width: 40px;
+            height: 40px;
+            border-radius: 999px;
             object-fit: cover;
             border: 1px solid #d9e2f2;
             background: #eef2f9;
@@ -538,142 +199,89 @@
             opacity: 0.32;
         }
 
-        .sp-idx {
-            margin-top: 5px;
-            font-size: 10px;
-            font-weight: 700;
-            color: #64748b;
-        }
-
         .sp-main {
             flex: 1;
             min-width: 0;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
         }
 
-        .sp-top {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 6px;
-        }
-
-        .sp-title-grp {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            min-width: 0;
-            flex: 1;
-        }
-
-        .sp-name {
-            font-size: 15px;
-            font-weight: 700;
-            color: #141824;
-            white-space: nowrap;
-            overflow: hidden;
-        }
-
-        .sp-sub {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 6px;
-            margin-top: 3px;
-            font-size: 10px;
-            color: #64748b;
-        }
-
-        .sp-pool {
-            white-space: nowrap;
-            overflow: hidden;
-        }
-
-        .sp-nums {
-            display: flex;
-            align-items: baseline;
-            justify-content: space-between;
-            margin-top: 7px;
-        }
-
-        .sp-draw {
-            font-size: 18px;
-            font-weight: 700;
-            color: #141824;
-        }
-
-        .sp-draw small {
-            font-size: 10px;
-            font-weight: 400;
-            color: #64748b;
-            margin-left: 2px;
-        }
-
-        .sp-avg {
-            font-size: 11px;
-            color: #475569;
-        }
-
-        .evo-row {
+        .sp-head {
             display: flex;
             align-items: center;
             gap: 4px;
         }
 
-        .evo-pip {
-            font-size: 10px;
-            color: #cbd5e1;
+        /* 星级用图片资产: 五星/四星是横向星芒(140x40 / 114x40), 星冕是皇冠(120x88) */
+        .lv-ico {
+            flex: 0 0 auto;
+            width: 38px;
+            height: 11px;
+            display: block;
         }
 
-        .evo-pip.on {
-            color: #d97706;
+        .lv-ico.crown {
+            width: 21px;
+            height: 16px;
+            object-fit: contain;
         }
 
-        .prog-track {
-            width: 100%;
-            height: 4px;
-            border-radius: 999px;
-            background: #e9eef6;
+        .sp-name {
+            flex: 1;
+            min-width: 0;
+            font-size: 12px;
+            font-weight: 700;
+            color: #141824;
+            white-space: nowrap;
             overflow: hidden;
-            margin-top: 6px;
         }
 
-        .prog-fill {
-            height: 100%;
-            border-radius: 999px;
-            background: linear-gradient(90deg, #818cf8, #06b6d4);
+        .sp-nums {
+            margin-top: 2px;
+            font-size: 10px;
+            color: #475569;
+            white-space: nowrap;
+            overflow: hidden;
         }
 
-        .prog-fill.done {
-            background: linear-gradient(90deg, #10b981, #06b6d4);
+        .sp-nums b {
+            color: #141824;
+            font-weight: 700;
         }
 
-        /* 微型单件图标条 */
+        .sp-evo {
+            color: #b45309;
+            font-weight: 700;
+        }
+
+        /* 部件圆形图标 + 下方抽数 */
         .parts-strip {
             display: flex;
             flex-wrap: wrap;
-            gap: 3px;
-            margin-top: 8px;
+            gap: 2px;
+            margin-top: 6px;
+        }
+
+        .pcell {
+            width: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
         }
 
         .ptile {
-            width: 22px;
-            height: 22px;
-            border-radius: 5px;
+            width: 20px;
+            height: 20px;
+            border-radius: 999px;
             border: 1px solid #d5deed;
             background: #eef3fa;
             display: flex;
             align-items: center;
             justify-content: center;
-            position: relative;
             overflow: hidden;
         }
 
         .ptile img {
-            width: 18px;
-            height: 18px;
+            width: 15px;
+            height: 15px;
             object-fit: contain;
         }
 
@@ -687,29 +295,30 @@
         .ptile.pity { border-color: #fb7185; background: #ffeef1; }
         .ptile.gift { border-color: #c084fc; background: #f6edff; }
         .ptile.owned { border-color: #cbd8ec; background: #eaf0f9; }
+        .ptile.legacy { border-color: #e2e8f0; background: #f5f7fb; }
 
-        .ptile-badge {
-            position: absolute;
-            right: 0;
-            bottom: 0;
-            padding: 0 2px;
-            font-size: 8px;
-            font-weight: 700;
+        .pnum {
+            margin-top: 1px;
+            height: 10px;
             line-height: 10px;
-            border-radius: 3px 0 0 0;
-            background: rgba(20, 24, 36, 0.78);
-            color: #ffffff;
+            font-size: 9px;
+            font-weight: 700;
+            color: #475569;
+            text-align: center;
         }
 
-        /* 页脚 */
+        .pnum.gift { color: #9333ea; }
+        .pnum.none { color: #cbd5e1; }
+        .pnum.legacy { color: #cbd5e1; }
+
         .footer {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-top: 6px;
-            padding-top: 12px;
+            margin-top: 4px;
+            padding-top: 8px;
             border-top: 1px solid #e7ecf5;
-            font-size: 10px;
+            font-size: 9px;
             color: #8492a6;
         }
 
@@ -726,15 +335,16 @@
         <div class="inner">
             <div class="header">
                 <div class="brand-box">
-                    <div class="eyebrow mono">PRISM ARCHIVE // {{ archive_code }}</div>
                     <div class="title-row">
-                        <div class="main-title">共鸣棱镜</div>
+                        <div class="main-title">共鸣衣橱</div>
                         <div class="sub-title">INFINITY NIKKI · 琉璃策展手札</div>
                     </div>
                     <div class="badge-row">
                         <span class="pill accent">{{ pool_label }}</span>
                         <span class="pill">{{ filter_label }}</span>
-                        <span class="pill page mono">PAGE {{ page }} / {{ total_pages }}</span>
+                    </div>
+                    <div class="stat-line mono">
+                        累计 <b>{{ total_draws }}</b> 抽 · 齐套 <b>{{ owned_count }}/{{ suit_count }}</b> · 均耗 <b>{{ avg_draw }}</b> 抽/件 · 进化 <b>{{ total_evolutions }}/{{ max_evolutions }}</b> · 共 <b>{{ cards | length }}</b> 套
                     </div>
                 </div>
                 <div class="stylist-card">
@@ -744,183 +354,56 @@
                     <div class="avatar"></div>
                     {% endif %}
                     <div class="stylist-info">
-                        <div class="stylist-role">CURATOR · 搭配师</div>
                         <div class="stylist-name">{{ nickname }}</div>
                         <div class="stylist-uid mono">UID {{ role_id }} · Lv.{{ level }}</div>
                     </div>
                 </div>
             </div>
 
-            <div class="hero-bento">
-                <div class="hero-left">
-                    <div class="hero-frame">
-                        {% if hero.img %}
-                        <img src="{{ hero.img }}" alt="" class="hero-img{{ '' if hero.touched else ' dim' }}">
-                        {% else %}
-                        <div class="hero-img dim"></div>
-                        {% endif %}
-                    </div>
-                    <div class="hero-body">
-                        <div>
-                            <div class="hero-kicker">FEATURED · 焦点藏品</div>
-                            <div class="hero-name">{{ hero.name }}</div>
-                            <div class="hero-pool">{{ hero.pool }}{% if hero.date %} · {{ hero.date }}{% endif %}</div>
-                            <div class="hero-tags">
-                                <span class="lv-tag {{ hero.lv_cls }}">{{ hero.lv_text }}</span>
-                                <span class="status-tag {{ hero.status_cls }}">{{ hero.status_text }}</span>
-                            </div>
-                        </div>
-                        <div class="hero-metrics">
-                            <div class="hm-cell">
-                                <div class="hm-num mono">{{ hero.draws }}<small> 抽</small></div>
-                                <div class="hm-k">套装投入</div>
-                            </div>
-                            <div class="hm-cell">
-                                <div class="hm-num mono">{{ hero.avg }}<small> 抽</small></div>
-                                <div class="hm-k">单件均耗</div>
-                            </div>
-                            <div class="hm-cell">
-                                <div class="hm-num mono">{{ hero.evo_count }}<small>/{{ hero.evo_total }}</small></div>
-                                <div class="hm-k">进化阶数</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="hero-right">
-                    <div class="kpi-row">
-                        <div class="kpi-box">
-                            <div class="kpi-k">累计投入共鸣</div>
-                            <div class="kpi-v mono">{{ total_draws }}<small> 抽</small></div>
-                            <div class="kpi-s">共鸣出货 {{ total_collected }} 槽位</div>
-                        </div>
-                        <div class="kpi-box">
-                            <div class="kpi-k">齐套达成进度</div>
-                            <div class="kpi-v mono">{{ owned_count }}<small> / {{ suit_count }}</small></div>
-                            <div class="kpi-s">达成率 {{ completion_pct }}%</div>
-                        </div>
-                    </div>
-                    <div class="kpi-row">
-                        <div class="kpi-box">
-                            <div class="kpi-k">全池单件均耗</div>
-                            <div class="kpi-v mono">{{ avg_draw }}<small> 抽/件</small></div>
-                            <div class="kpi-s">{{ luck_verdict }}</div>
-                        </div>
-                        <div class="kpi-box">
-                            <div class="kpi-k">累计进化次数</div>
-                            <div class="kpi-v mono">{{ total_evolutions }}<small> / {{ max_evolutions }}</small></div>
-                            <div class="kpi-s">含卡池全部筛选套装</div>
-                        </div>
-                    </div>
-                    <div class="dist-card">
-                        <div class="dist-head">
-                            <span class="dist-title">{{ dist_title }}</span>
-                            <span class="dist-sub mono">{{ pool_subtitle }}</span>
-                        </div>
-                        <div class="dist-track">
-                            {% for bar in dist_bars %}
-                            {% if bar.count > 0 %}
-                            <div class="dist-seg" style="width:{{ bar.pct }}%;background:{{ bar.color }};"></div>
+            <div class="grid">
+                {% for row in rows %}
+                <div class="row">
+                    {% for s in row %}
+                    <div class="specimen{{ '' if s.touched else ' unpulled' }}">
+                        <div class="sp-top">
+                            {% if s.img %}
+                            <img src="{{ s.img }}" alt="" class="sp-art{{ '' if s.touched else ' dim' }}">
+                            {% else %}
+                            <div class="sp-art dim"></div>
                             {% endif %}
-                            {% endfor %}
-                        </div>
-                        <div class="dist-legend">
-                            {% for bar in dist_bars %}
-                            <div class="dl-item">
-                                <span class="dl-dot" style="background:{{ bar.color }};"></span>
-                                <span>{{ bar.label }}</span>
-                                <span class="mono" style="font-weight:700;">{{ bar.count }}</span>
-                            </div>
-                            {% endfor %}
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="spotlight-strip">
-                <div class="spot-pill">
-                    <span class="spot-k">最高投入套装</span>
-                    <span class="spot-v">{{ top_suit_name }} · <span class="mono">{{ top_suit_draws }}</span> 抽</span>
-                </div>
-                <div class="spot-pill">
-                    <span class="spot-k">最佳单件均耗</span>
-                    <span class="spot-v">{{ luck_suit_name }} · <span class="mono">{{ luck_suit_avg }}</span> 抽/件</span>
-                </div>
-            </div>
-
-            <div class="sec-head">
-                <div class="sec-left">
-                    <span class="sec-bar"></span>
-                    <span class="sec-title">SPECIMEN GALLERY · 馆藏陈列清单</span>
-                </div>
-                <div class="sec-meta mono">本页展示 {{ cards | length }} 套 · 总计 {{ suit_count }} 套</div>
-            </div>
-
-            {% for pair in pair_rows %}
-            <div class="pair-row">
-                {% for s in pair %}
-                <div class="specimen{{ '' if s.touched else ' unpulled' }}">
-                    <div class="sp-art-wrap">
-                        {% if s.img %}
-                        <img src="{{ s.img }}" alt="" class="sp-art{{ '' if s.touched else ' dim' }}">
-                        {% else %}
-                        <div class="sp-art dim"></div>
-                        {% endif %}
-                        <span class="sp-idx mono">#{{ s.index_str }}</span>
-                    </div>
-                    <div class="sp-main">
-                        <div>
-                            <div class="sp-top">
-                                <div class="sp-title-grp">
-                                    <span class="lv-tag {{ s.lv_cls }}">{{ s.lv_text }}</span>
+                            <div class="sp-main">
+                                <div class="sp-head">
+                                    <img src="images/icon/{{ s.lv_icon }}.webp" alt="{{ s.lv_text }}" class="lv-ico{{ ' crown' if s.lv_cls == 'lv8' else '' }}">
                                     <span class="sp-name">{{ s.name }}</span>
                                 </div>
-                                <span class="status-tag {{ s.status_cls }}">{{ s.status_text }}</span>
-                            </div>
-                            <div class="sp-sub">
-                                <span class="sp-pool">{{ s.pool }}{% if s.date %} · {{ s.date }}{% endif %}</span>
-                                {% if s.evo_total > 0 %}
-                                <span class="evo-row">
-                                    {% for on in s.evo_pips %}
-                                    <span class="evo-pip{{ ' on' if on else '' }}">◆</span>
-                                    {% endfor %}
-                                </span>
-                                {% endif %}
-                            </div>
-                            <div class="sp-nums">
-                                <span class="sp-draw mono">{{ s.draws }}<small>抽</small></span>
-                                <span class="sp-avg mono">均 {{ s.avg }} 抽/件</span>
-                            </div>
-                            <div class="prog-track">
-                                <div class="prog-fill{{ ' done' if s.status_cls == 'ok' else '' }}" style="width:{{ s.progress_pct }}%;"></div>
+                                <div class="sp-nums mono"><b>{{ s.draws }}</b>抽 均{{ s.avg }}{% if s.evo_total > 0 %} <span class="sp-evo">进化{{ s.evo_count }}/{{ s.evo_total }}</span>{% endif %}</div>
                             </div>
                         </div>
-
                         {% if s.parts %}
                         <div class="parts-strip">
                             {% for p in s.parts %}
-                            <div class="ptile {{ p.tier }}{{ '' if p.lit else ' dim' }}">
-                                {% if p.image %}
-                                <img src="{{ p.image }}" alt="">
-                                {% endif %}
-                                {% if p.label %}
-                                <span class="ptile-badge mono">{{ p.label }}</span>
-                                {% endif %}
+                            <div class="pcell">
+                                <div class="ptile {{ p.tier }}{{ '' if p.lit else ' dim' }}">
+                                    {% if p.image %}
+                                    <img src="{{ p.image }}" alt="">
+                                    {% endif %}
+                                </div>
+                                <span class="pnum mono {{ p.tier }}">{{ p.num }}</span>
                             </div>
                             {% endfor %}
                         </div>
                         {% endif %}
                     </div>
+                    {% endfor %}
+                    {% for _ in range(columns - (row | length)) %}
+                    <div class="spacer"></div>
+                    {% endfor %}
                 </div>
                 {% endfor %}
-                {% if pair | length == 1 %}
-                <div class="specimen-spacer"></div>
-                {% endif %}
             </div>
-            {% endfor %}
 
             <div class="footer">
-                <span class="mono">PRINTED AT {{ update_time }} · {{ pool_label }} · {{ owned_count }}/{{ suit_count }} 齐套</span>
+                <span class="mono">{{ update_time }} · {{ pool_label }} · {{ owned_count }}/{{ suit_count }} 齐套</span>
                 <span class="footer-right">PRISM ATELIER · NIKIUID</span>
             </div>
         </div>
