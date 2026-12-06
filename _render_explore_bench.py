@@ -19,7 +19,7 @@ sys.path.insert(0, str(PLUGIN_ROOT))
 
 CAPTURE = Path(r"D:\app\niki\_live_map_api_20261129")
 
-import logging  # noqa: E402
+import logging  # noqa: E402, TID251 (独立基准脚本, 不走 core 日志面)
 
 logging.basicConfig(level=logging.ERROR)
 
