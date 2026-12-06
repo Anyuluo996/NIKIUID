@@ -16,13 +16,13 @@ from gsuid_core.logger import logger
 from ..utils import get_api_session
 from ..database import NikiUser
 from ..encoding import fix_encoding
+
+# 套装图片目录(与衣橱渲染共用同一份原图缓存, 布局单点定义在 data_dirs)
+from ..data_dirs import SUITS_DIR as IMAGES_DIR
 from ..storage_cache import get_user_dir, save_cached_data
 from ..storage_assets import download_suit_images
 from .journal_service import JournalFetchError, fetch_journal_data
 from ..resource.RESOURCE_PATH import USER_DATA_PATH
-
-# 套装图片统一存放在用户数据目录下的 suits 子目录
-IMAGES_DIR = USER_DATA_PATH / "suits"
 
 
 async def refresh_user_data(

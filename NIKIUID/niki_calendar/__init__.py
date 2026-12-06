@@ -24,7 +24,7 @@ from gsuid_core.ai_core.trigger_bridge import ai_return
 
 from ..utils.cache import TimedCache
 from ..utils.utils import get_api_session
-from ..utils.resource.RESOURCE_PATH import USER_DATA_PATH
+from ..utils.data_dirs import CALENDAR_CACHE_DIR as CACHE_DIR
 
 sv_niki_calendar = SV("niki日历")
 
@@ -34,8 +34,7 @@ CALENDAR_SLUG = "anyuluo/NIKIUID-calendar"
 RAW_BASE = f"https://cnb.cool/{CALENDAR_SLUG}/-/git/raw/main"
 MANIFEST_URL = f"{RAW_BASE}/manifest.json"
 
-# 本地缓存目录
-CACHE_DIR = USER_DATA_PATH / "calendar"
+# 本地缓存目录 CACHE_DIR: 布局单点定义在 utils.data_dirs(导入见文件头)
 
 # manifest 进程内缓存(每天最多变几次)
 _MANIFEST_CACHE = TimedCache(timeout=600, maxsize=4)

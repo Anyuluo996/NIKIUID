@@ -6,9 +6,10 @@ from datetime import datetime
 from gsuid_core.logger import logger
 from gsuid_core.ai_core.trigger_bridge import ai_return
 
+from .data_dirs import BLESSING_ASSETS_DIR
 from .render_cache import context_cache_key, make_render_cache, render_with_cache
 from .render_image import to_file_url
-from .resource.RESOURCE_PATH import NIKI_TEMPLATES, USER_DATA_PATH
+from .resource.RESOURCE_PATH import NIKI_TEMPLATES
 from .services.blessing_service import (
     bulk_download_icons,
     build_blessing_matrix,
@@ -20,8 +21,6 @@ _RENDER_CACHE = make_render_cache()
 
 # 每页套装数(33 套按 suit_level 降序分页)
 PAGE_SIZE = 11
-
-BLESSING_ASSETS_DIR = USER_DATA_PATH / "blessing"
 
 POSITION_LABELS = {1: "头部", 2: "手部", 3: "脚部"}
 

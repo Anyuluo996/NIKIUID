@@ -23,7 +23,6 @@ ww-login /waves/gacha 协议(数据带 TTL, 资产固定路径长缓存):
 
 from __future__ import annotations
 
-import re
 import gzip
 import json
 import base64
@@ -31,276 +30,35 @@ import asyncio
 import secrets
 from typing import Any, Callable
 from pathlib import Path
-from datetime import datetime
-from urllib.parse import quote
 
 from fastapi import Request
-from starlette.responses import Response, FileResponse, HTMLResponse, JSONResponse
+from starlette.responses import Response, HTMLResponse, JSONResponse
 
 from gsuid_core.logger import logger
 from gsuid_core.web_app import app
 
-from . import external_push
-from ..utils.cache import TimedCache
+from . import (
+    assets,  # noqa: F401  副作用: 注册资产路由
+    external_push,
+)
+from .state import _PAGE_CACHE, _WIRE_CACHE, _SHELL_CACHE, _DETAIL_CACHE, GACHA_PAGE_TTL
+from .assets import _safe_fname
+from .payload import build_page_payload
 from ..niki_login.transport import TransportError
 from ..niki_config.niki_config import NikiConfig
 from ..niki_login.login_service import LoginUrlUnavailable, _login_page_url
-from ..utils.render_wardrobe_card import (
-    SUITS_DIR,
-    CLOTHS_DIR,
-    build_wardrobe_context,
-)
-from ..utils.resource.RESOURCE_PATH import TEMPLATE_PATH, NIKI_TEMPLATES, USER_DATA_PATH
-from ..utils.services.image_service import (
-    WEBP_SUITS_DIR,
-    WEBP_CLOTHS_DIR,
-    png_name_of_url,
-    bulk_convert_webp,
-    convert_png_to_webp,
-)
-from ..utils.services.blessing_service import bulk_download_icons
+from ..utils.resource.RESOURCE_PATH import NIKI_TEMPLATES, USER_DATA_PATH
 
-GACHA_PAGE_TTL = 600  # 10 分钟, 与登录链接一致
-
-_PAGE_CACHE = TimedCache(timeout=GACHA_PAGE_TTL, maxsize=500)
-_DETAIL_CACHE = TimedCache(timeout=GACHA_PAGE_TTL, maxsize=500)
-# "{token}:gz"/"{token}:raw" → 序列化(+gzip)好的 /data 响应体。
-# payload 在 token 生命周期内不可变, 序列化与压缩只算一次。
-_WIRE_CACHE = TimedCache(timeout=GACHA_PAGE_TTL, maxsize=1000)
-# 模板名 → (模板 mtime, 渲染好的静态页壳 HTML); mtime 变了(开发期改模板)自动重渲染。
-_SHELL_CACHE: dict[str, tuple[float, str]] = {}
-
-# 页面图标缩档: 显示最大 54px(@2x=108px), 128/192 足够, 比 256px 档小约 3 倍
-PAGE_CLOTH_MAX_SIDE = 128
-PAGE_SUIT_MAX_SIDE = 192
-
-# (cardType, level) → (key, 标签, 副标题); cardType: 1 常驻 / 2 限定
-_POOL_GROUPS: dict[tuple[int, int], tuple[str, str, str]] = {
-    (2, 5): ("limited_5", "五星限定", "五星限定典藏名录"),
-    (2, 8): ("limited_8", "星冕限定", "星冕限定典藏名录"),
-    (2, 4): ("limited_4", "四星限定", "四星限定典藏名录"),
-    (1, 5): ("permanent_5", "常驻五星", "常驻五星典藏名录"),
-    (1, 4): ("permanent_4", "常驻四星", "常驻四星典藏名录"),
-}
-_POOL_ORDER = ["limited_5", "limited_8", "limited_4", "permanent_5", "permanent_4"]
-# 分组 key -> (标题, 副标题)
-_POOL_META: dict[str, tuple[str, str]] = {key: (label, subtitle) for key, label, subtitle in _POOL_GROUPS.values()}
-
-
-# ----------------------------- payload 构建 -----------------------------
-
-
-def _asset_fname(url: str, folder: str) -> str:
-    """远程图标 URL → 页面资产文件名。
-
-    尺寸段用 `_w数字`(stem 以 `_数字` 结尾的官方名很常见, 裸数字段会撞):换缩档不撞旧缓存。
-    """
-    side = PAGE_CLOTH_MAX_SIDE if folder == "cloth" else PAGE_SUIT_MAX_SIDE
-    stem = png_name_of_url(url)[:-4]
-    return f"{stem}_w{side}.webp"
-
-
-def _asset_url(url: str, base_url: str, folder: str) -> str:
-    """把图标 URL 映射到固定资产路径(远程 URL 与 file:// 缓存 URL 均取尾文件名)。"""
-    if not url:
-        return ""
-    return f"{base_url}/niki/gacha/asset/{folder}/{quote(_asset_fname(url, folder))}"
-
-
-def _page_suit(suit: dict[str, Any], base_url: str, suit_id: int) -> dict[str, Any]:
-    cloths = []
-    for c in suit.get("cloths", []) or []:
-        cloths.append(
-            {
-                "clothId": str(c.get("clothId", "") or ""),
-                "name": str(c.get("name", "") or ""),
-                "displayType": str(c.get("displayType", "") or ""),
-                "image": _asset_url(str(c.get("image", "") or ""), base_url, "cloth"),
-                "drawNumFirst": int(c.get("drawNumFirst", 0) or 0),
-                "drawNumSecond": int(c.get("drawNumSecond", 0) or 0),
-                "gift": bool(c.get("gift", False)),
-                "owned": bool(c.get("owned")),
-            }
-        )
-    return {
-        "id": suit_id,
-        "name": str(suit.get("subSuit", "") or ""),
-        "pool": str(suit.get("bigSuit", "") or ""),
-        "level": int(suit.get("level", 5) or 5),
-        "preview": _asset_url(str(suit.get("imgUrl", "") or ""), base_url, "suit"),
-        "totalDrawNum": int(suit.get("totalDrawNum", 0) or 0),
-        "avgDrawNum": float(suit.get("avgDrawNum", 0) or 0),
-        "collectedCount": int(suit.get("collectedCount", 0) or 0),
-        "ownedClothCount": int(suit.get("ownedClothCount", 0) or 0),
-        "clothTotal": len(cloths),
-        "evolutionCount": int(suit.get("evolutionCount", 0) or 0),
-        "evolutionTotal": int(suit.get("evolutionTotal", 0) or 0),
-        "isCollected": bool(suit.get("isCollected")),
-        # 抽到过(含未抽齐): 网页端只对从未抽到的套装置灰
-        "touched": bool(suit.get("isCollected")) or int(suit.get("totalDrawNum", 0) or 0) > 0,
-        "cloths": cloths,
-    }
-
-
-def _pool_stats(suits: list[dict[str, Any]]) -> dict[str, Any]:
-    collected = sum(s["collectedCount"] for s in suits)
-    total_draw = sum(s["totalDrawNum"] for s in suits)
-    return {
-        "total": len(suits),
-        "owned": sum(1 for s in suits if s["isCollected"]),
-        "totalDraws": total_draw,
-        "avgDraws": round(total_draw / collected, 1) if collected else 0,
-        "collected": collected,
-        "evolutionCount": sum(s["evolutionCount"] for s in suits),
-        "evolutionTotal": sum(s["evolutionTotal"] for s in suits),
-    }
-
-
-async def build_page_payload(
-    data: dict,
-    login_info: dict | None,
-    get_user_dir_fn: Callable[[str], Any],
-    base_url: str,
-    *,
-    preheat: bool = True,
-    collect_sources: dict[str, str] | None = None,
-    collect_details: dict[str, list[dict[str, Any]]] | None = None,
-) -> dict[str, Any] | None:
-    """构建网页全量数据(五星+四星, 限定+常驻)。无套装数据返回 None。
-
-    preheat=False(外置推送模式)跳过本地图标下载/转换 —— 资产由 niki-login
-    按 collect_sources 清单自拉取, bot 侧完全不碰资产文件。
-    未抽取套装(从无抽数且未齐套)的逐件明细不进 payload, 经 collect_details
-    带给存储端(/suit/{id} 惰性下发), /data 体积砍半以上。
-    """
-    state = data.get("state", {})
-    if not state.get("suitCardListData"):
-        return None
-
-    # 按星级取全量(filter_mode=all, 单页装下全部), 复用渲染管线的视图规范化
-    level_ctxs = []
-    for pool in ("limited_5", "limited_4"):
-        ctx = build_wardrobe_context(
-            data,
-            pool,
-            login_info,
-            get_user_dir_fn,
-            filter_mode="all",
-            page=1,
-            page_size=10**9,
-        )
-        if ctx:
-            level_ctxs.append(ctx)
-    if not level_ctxs:
-        return None
-
-    # 图标源 URL 清单(本地预热与外置清单共用);avatar 的源不在 payload 数据里, 由 push 直传字节
-    cloth_urls: list[str] = []
-    suit_urls: list[str] = []
-    for ctx in level_ctxs:
-        for suit in ctx["clothes"]:
-            if suit.get("imgUrl"):
-                suit_urls.append(suit["imgUrl"])
-            for cloth in suit.get("cloths", []) or []:
-                if cloth.get("image"):
-                    cloth_urls.append(cloth["image"])
-    if collect_sources is not None:
-        for u in suit_urls:
-            collect_sources[f"suit/{_asset_fname(u, 'suit')}"] = u
-        for u in cloth_urls:
-            collect_sources[f"cloth/{_asset_fname(u, 'cloth')}"] = u
-
-    if preheat:
-        # 预热图标本地缓存(与图片渲染共用目录); 失败不阻塞, 页面用占位图兜底
-        try:
-            if cloth_urls:
-                # 冷缓存(新实例/新池子)要拉数百张, 提高并发(默认 8 块×8 串行太保守)
-                await bulk_download_icons(cloth_urls, CLOTHS_DIR, chunk_size=16, concurrency=16)
-            if suit_urls:
-                await bulk_download_icons(suit_urls, SUITS_DIR, chunk_size=16, concurrency=16)
-        except Exception as e:
-            logger.warning(f"[niki抽卡页面] 图标下载失败(页面将显示占位图): {e}")
-
-        # 预转换 WebP 压缩缓存(漏掉的由资产路由按需兜底); 失败不阻塞生成
-        try:
-            await asyncio.gather(
-                bulk_convert_webp(
-                    [png_name_of_url(u) for u in cloth_urls],
-                    CLOTHS_DIR,
-                    WEBP_CLOTHS_DIR,
-                    max_side=PAGE_CLOTH_MAX_SIDE,
-                    name_fn=lambda n: n[:-4] + f"_w{PAGE_CLOTH_MAX_SIDE}.webp",
-                ),
-                bulk_convert_webp(
-                    [png_name_of_url(u) for u in suit_urls],
-                    SUITS_DIR,
-                    WEBP_SUITS_DIR,
-                    max_side=PAGE_SUIT_MAX_SIDE,
-                    name_fn=lambda n: n[:-4] + f"_w{PAGE_SUIT_MAX_SIDE}.webp",
-                ),
-            )
-        except Exception as e:
-            logger.warning(f"[niki抽卡页面] WebP 压缩失败(路由将按需转换): {e}")
-
-    # 跨星级行聚合后再按固定池序输出(限定五星→星冕→限定四星→常驻五星→常驻四星)
-    groups: dict[str, list[dict[str, Any]]] = {}
-    suit_seq = 0
-    for ctx in level_ctxs:
-        for suit in ctx["clothes"]:
-            kind = "permanent" if suit.get("cardType") == 1 else "limited"
-            level = int(suit.get("level", 5) or 5)
-            # 星冕池按限定处理: level 8 恒进 limited_8, 避免 permanent_8 不在池序里被静默丢弃
-            key = "limited_8" if level == 8 else f"{kind}_{level}"
-            touched = bool(suit.get("isCollected")) or int(suit.get("totalDrawNum", 0) or 0) > 0
-            suit_seq += 1
-            page_suit = _page_suit(suit, base_url, suit_seq)
-            if not touched:
-                if collect_details is not None:
-                    collect_details[str(suit_seq)] = page_suit["cloths"]
-                page_suit["cloths"] = []
-            groups.setdefault(key, []).append(page_suit)
-
-    # 限定五星并入星冕池: 星冕套装(最新)排在最前, 统计与展示都包含
-    crown = groups.get("limited_8") or []
-    if crown:
-        groups["limited_5"] = crown + (groups.get("limited_5") or [])
-
-    pools: list[dict[str, Any]] = []
-    for key in _POOL_ORDER:
-        suits = groups.get(key)
-        if not suits:
-            continue
-        label, subtitle = _POOL_META.get(key, ("", ""))
-        pools.append(
-            {
-                "key": key,
-                "label": label,
-                "subtitle": subtitle,
-                "stats": _pool_stats(suits),
-                "suits": suits,
-            }
-        )
-
-    first = level_ctxs[0]
-    role_id = str(first.get("role_id", "") or "")
-    avatar_asset = ""
-    if role_id:
-        avatar_file = USER_DATA_PATH / role_id / "avatar.png"
-        if avatar_file.exists():
-            avatar_asset = f"{base_url}/niki/gacha/asset/avatar/{quote(role_id)}.png"
-
-    return {
-        "version": 1,
-        "ttlMinutes": GACHA_PAGE_TTL // 60,
-        "generatedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "base": {
-            "nickname": str(first.get("nickname", "未知") or "未知"),
-            "uid": role_id,
-            "level": int(first.get("level", 0) or 0),
-            "avatar": avatar_asset,
-        },
-        "pools": pools,
-    }
+__all__ = [
+    "GACHA_PAGE_TTL",
+    "_PAGE_CACHE",
+    "_safe_fname",
+    "build_page_payload",
+    "create_gacha_page",
+    "niki_gacha_page_data",
+    "niki_gacha_page_index",
+    "niki_gacha_page_suit",
+]
 
 
 async def _gacha_page_url() -> str:
@@ -439,100 +197,6 @@ code{background:#ece5d2;padding:2px 8px;border-radius:4px;}
 <body><div class="box"><h1>页面已过期或不存在</h1>
 <p>抽卡页面链接仅在 10 分钟内有效。</p>
 <p>请重新发送 <code>nk抽卡页面</code> 获取新链接。</p></div></body></html>"""
-
-
-def _safe_fname(fname: str) -> bool:
-    return (
-        bool(fname)
-        and len(fname) <= 120
-        # 控制字符/空字节(%00)会让后面的 is_file() 直接抛异常变成 500
-        and fname.isprintable()
-        and "/" not in fname
-        and "\\" not in fname
-        and ".." not in fname
-        # 拒绝盘符相对路径(Windows 下 "C:x" 会在 joinpath 时替换基目录)
-        and ":" not in fname
-    )
-
-
-_SIZE_SUFFIX_RE = re.compile(r"_w(\d+)\.webp\Z")
-
-
-def _png_name_of_asset(fname: str) -> tuple[str, int]:
-    """资产名 → (PNG 原图名, 目标边长); 无尺寸段的旧名按 256 兜底。"""
-    m = _SIZE_SUFFIX_RE.search(fname)
-    if not m:
-        return fname[:-5] + ".png", 256
-    side = min(512, max(32, int(m.group(1))))
-    stem = fname[: len(fname) - len(m.group(0))]
-    return stem + ".png", side
-
-
-async def _serve_icon(fname: str, src_dir: Path, webp_dir: Path) -> FileResponse | JSONResponse:
-    """页面图标: .webp 走压缩缓存(缺则现场转换), 其余回原图目录。"""
-    if not _safe_fname(fname):
-        return JSONResponse({"error": "bad_request"}, status_code=400)
-    if fname.endswith(".webp"):
-        path = webp_dir / fname
-        if not path.is_file():
-            # 按需兜底: 预转换漏掉的(如下载晚于转换)现场补一张
-            png_name, side = _png_name_of_asset(fname)
-            src = src_dir / png_name
-            if not src.is_file():
-                return JSONResponse({"error": "not_found"}, status_code=404)
-            if not await asyncio.to_thread(convert_png_to_webp, src, path, side):
-                return JSONResponse({"error": "convert_failed"}, status_code=404)
-        return FileResponse(
-            path,
-            media_type="image/webp",
-            headers={"Cache-Control": "public, max-age=604800"},
-        )
-    path = src_dir / fname
-    if not path.is_file():
-        return JSONResponse({"error": "not_found"}, status_code=404)
-    return FileResponse(path, headers={"Cache-Control": "public, max-age=604800"})
-
-
-@app.get("/niki/gacha/asset/cloth/{fname}")
-async def niki_gacha_asset_cloth(fname: str):
-    """单件图标(WebP 压缩资产, 固定路径长缓存; .png 兼容旧页面)。"""
-    return await _serve_icon(fname, CLOTHS_DIR, WEBP_CLOTHS_DIR)
-
-
-@app.get("/niki/gacha/asset/suit/{fname}")
-async def niki_gacha_asset_suit(fname: str):
-    """套装预览图(WebP 压缩资产, 固定路径长缓存; .png 兼容旧页面)。"""
-    return await _serve_icon(fname, SUITS_DIR, WEBP_SUITS_DIR)
-
-
-@app.get("/niki/gacha/asset/icon/{fname}")
-async def niki_gacha_asset_icon(fname: str):
-    """星级等模板内置图标(随插件分发的只读资产, 固定路径长缓存)。"""
-    if not _safe_fname(fname) or not fname.lower().endswith((".webp", ".png")):
-        return JSONResponse({"error": "bad_request"}, status_code=400)
-    path = TEMPLATE_PATH / "images" / "icon" / fname
-    if not path.is_file():
-        return JSONResponse({"error": "not_found"}, status_code=404)
-    return FileResponse(
-        path,
-        media_type="image/webp" if fname.lower().endswith(".webp") else "image/png",
-        headers={"Cache-Control": "public, max-age=604800"},
-    )
-
-
-@app.get("/niki/gacha/asset/avatar/{uid}.png")
-async def niki_gacha_asset_avatar(uid: str):
-    """用户头像(按 uid 固定路径)。"""
-    if not uid.isdigit() or len(uid) > 20:
-        return JSONResponse({"error": "bad_request"}, status_code=400)
-    path = USER_DATA_PATH / uid / "avatar.png"
-    if not path.is_file():
-        return JSONResponse({"error": "not_found"}, status_code=404)
-    return FileResponse(
-        path,
-        media_type="image/png",
-        headers={"Cache-Control": "public, max-age=86400"},
-    )
 
 
 _NO_STORE_HEADERS = {"Cache-Control": "no-store", "Vary": "Accept-Encoding"}

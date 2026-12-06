@@ -10,10 +10,12 @@ from datetime import datetime
 from gsuid_core.logger import logger
 from gsuid_core.ai_core.trigger_bridge import ai_return
 
+# 道具图标缓存目录(官方 catalog 图标, 运行时下载)
+from .data_dirs import EXPLORE_ICON_DIR, EXPLORE_ICON_THUMB_DIR
 from .render_cache import context_cache_key, make_render_cache, render_with_cache
 from .render_image import to_file_url
 from ..niki_config.prefix import niki_prefix
-from .resource.RESOURCE_PATH import NIKI_TEMPLATES, USER_DATA_PATH
+from .resource.RESOURCE_PATH import NIKI_TEMPLATES
 from .services.image_service import (
     THUMB_QUALITY,
     thumb_name,
@@ -23,9 +25,6 @@ from .services.image_service import (
 from .services.blessing_service import bulk_download_icons
 from .services.explore_stats_service import CATALOG_ICONS, _pct, format_explore_stats_text
 
-# 道具图标缓存目录(官方 catalog 图标, 运行时下载) + 行内 64px 缩略图
-EXPLORE_ICON_DIR = USER_DATA_PATH / "explore_icons"
-EXPLORE_ICON_THUMB_DIR = USER_DATA_PATH / "explore_icons_thumb"
 ICON_THUMB_MAX_SIDE = 64  # 圆片 30 CSS px @2x = 60px, 64px 留足余量
 
 TEMPLATE_NAME = "explore_stats.html"

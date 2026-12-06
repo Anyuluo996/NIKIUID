@@ -15,8 +15,9 @@ from gsuid_core.ai_core.trigger_bridge import ai_return
 from .cache import TimedCache
 from .models import PoolType, WardrobeFilterMode
 from .encoding import fix_encoding
+from .data_dirs import SUITS_DIR, CLOTHS_DIR
 from .render_image import to_file_url
-from .resource.RESOURCE_PATH import NIKI_TEMPLATES, USER_DATA_PATH
+from .resource.RESOURCE_PATH import NIKI_TEMPLATES
 from .services.image_service import (
     THUMB_QUALITY,
     THUMB_MAX_SIDE,
@@ -28,10 +29,6 @@ from .services.image_service import (
     bulk_convert_webp,
 )
 from .services.blessing_service import bulk_download_icons  # 通用下载器
-
-# 单件图标与套装预览图缓存目录
-SUITS_DIR = USER_DATA_PATH / "suits"
-CLOTHS_DIR = USER_DATA_PATH / "cloths"
 
 # 每页套装数(单件网格较占高度, 分页渲染)
 PAGE_SIZE = 8

@@ -25,7 +25,16 @@ from PIL import Image
 
 from gsuid_core.logger import logger
 
-from ..resource.RESOURCE_PATH import USER_DATA_PATH
+# 压缩/缩略/降采样缓存目录: 布局单点定义在 data_dirs, 这里显式再导出
+# (render_wardrobe_card / niki_resources 等下游从本模块 import 这些名字,
+#  测试也按本模块属性打补丁, 不能被 ruff 当未使用导入清掉)
+from ..data_dirs import (
+    WEBP_SUITS_DIR as WEBP_SUITS_DIR,
+    THUMB_SUITS_DIR as THUMB_SUITS_DIR,
+    WEBP_CLOTHS_DIR as WEBP_CLOTHS_DIR,
+    THUMB_CLOTHS_DIR as THUMB_CLOTHS_DIR,
+    RENDER_ASSET_CACHE_DIR as RENDER_ASSET_CACHE_DIR,
+)
 
 # 页面最大显示 118px, 分享图 2x DPR → 236px, 256 留足余量
 WEBP_MAX_SIDE = 256
@@ -42,17 +51,6 @@ THUMB_QUALITY = 80
 # 超过该边长的原图对渲染没有额外价值(静态背景图 1966x4096 → 1024)
 INLINE_MAX_SIDE = 1024
 INLINE_QUALITY = 82
-
-# WebP 压缩缓存目录(与 PNG 原图目录分离, 文件名一一对应 xxx.png → xxx.webp)
-WEBP_SUITS_DIR = USER_DATA_PATH / "webp" / "suits"
-WEBP_CLOTHS_DIR = USER_DATA_PATH / "webp" / "cloths"
-
-# 渲染用缩略图缓存目录(xxx.png → xxx.webp)
-THUMB_SUITS_DIR = USER_DATA_PATH / "thumbs" / "suits"
-THUMB_CLOTHS_DIR = USER_DATA_PATH / "thumbs" / "cloths"
-
-# 渲染期临时降采样资产缓存(静态大图 → 小图)
-RENDER_ASSET_CACHE_DIR = USER_DATA_PATH / "render_cache"
 
 
 def png_name_of_url(url: str) -> str:
