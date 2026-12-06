@@ -5,12 +5,13 @@
 """
 
 from typing import Any
-from pathlib import Path
 from datetime import datetime
 
 from gsuid_core.logger import logger
 from gsuid_core.ai_core.trigger_bridge import ai_return
 
+from .render_cache import context_cache_key, make_render_cache, render_with_cache
+from .render_image import to_file_url
 from ..niki_config.prefix import niki_prefix
 from .resource.RESOURCE_PATH import NIKI_TEMPLATES, USER_DATA_PATH
 from .services.image_service import (
@@ -20,7 +21,7 @@ from .services.image_service import (
     bulk_convert_webp,
 )
 from .services.blessing_service import bulk_download_icons
-from .services.explore_stats_service import CATALOG_ICONS, format_explore_stats_text
+from .services.explore_stats_service import CATALOG_ICONS, _pct, format_explore_stats_text
 
 # 道具图标缓存目录(官方 catalog 图标, 运行时下载) + 行内 64px 缩略图
 EXPLORE_ICON_DIR = USER_DATA_PATH / "explore_icons"
@@ -29,15 +30,8 @@ ICON_THUMB_MAX_SIDE = 64  # 圆片 30 CSS px @2x = 60px, 64px 留足余量
 
 TEMPLATE_NAME = "explore_stats.html"
 
-
-def _pct(collected: int, total: int) -> int:
-    if total <= 0:
-        return 0
-    return round(collected / total * 100)
-
-
-def _to_file_url(path: Path) -> str:
-    return f"file:///{str(path.resolve()).replace(chr(92), '/')}"
+# 渲染结果缓存: 同一份数据直接复用上次图片
+_RENDER_CACHE = make_render_cache()
 
 
 def _item_view(item: dict) -> dict:
@@ -156,10 +150,10 @@ async def localize_explore_icons(urls: list[str]) -> dict[str, str]:
         name = png_name_of_url(url)
         thumb = EXPLORE_ICON_THUMB_DIR / thumb_name(name, ICON_THUMB_MAX_SIDE)
         if thumb.is_file():
-            mapping[url] = _to_file_url(thumb)
+            mapping[url] = to_file_url(thumb)
             continue
         original = EXPLORE_ICON_DIR / name
-        mapping[url] = _to_file_url(original) if original.is_file() else url
+        mapping[url] = to_file_url(original) if original.is_file() else url
     return mapping
 
 
@@ -187,6 +181,13 @@ async def render_explore_card(
     try:
         context = build_explore_context(stats)
 
+        # 同数据直接复用上次图片(命中也跳过图标定位与渲染, 两段都是固定开销)
+        cache_key = context_cache_key(context, TEMPLATE_NAME)
+        cached = _RENDER_CACHE.get(cache_key)
+        if cached is not None:
+            logger.info("[niki探索] 渲染缓存命中, 直接复用上次图片")
+            return cached
+
         icon_urls = [row["icon_url"] for region in context["regions"] for row in region["rows"]]
         if context["xixiya"]:
             icon_urls += [row["icon_url"] for row in context["xixiya"]["rows"]]
@@ -198,11 +199,15 @@ async def render_explore_card(
             for row in context["xixiya"]["rows"]:
                 row["icon"] = icon_map.get(row["icon_url"], "")
 
-        html_content = NIKI_TEMPLATES.get_template(TEMPLATE_NAME).render(**context)
-        if render_fn:
-            return await render_fn(html_content)
-        logger.warning("render_fn not provided, returning None")
-        return None
+        return await render_with_cache(
+            _RENDER_CACHE,
+            cache_key,
+            NIKI_TEMPLATES.get_template(TEMPLATE_NAME),
+            context,
+            render_fn,
+            logger,
+            "niki探索",
+        )
     except Exception as e:
         logger.exception(f"渲染探索统计卡片失败: {e}")
         return None

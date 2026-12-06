@@ -13,7 +13,6 @@ TITLE = "[无限暖暖]\n"
 
 class CommonMsg:
     NOT_LOGGED_IN = "尚未登录无限暖暖账号"
-    RETRY_LATER = "服务暂时不可用，请稍后再试"
 
     @classmethod
     def not_logged_in(cls, has_history: bool = False) -> str:
@@ -36,10 +35,8 @@ class LoginMsg:
     SMS_SEND_FAILED = "验证码发送失败，请稍后再试"
     SMS_VERIFIED = "短信验证通过，请回到对话查看登录结果"
     SMS_LOGIN_FAILED = "验证码错误或已过期，请重新获取"
-    NOT_LOGGED_IN = "你还没有登录无限暖暖账号"
     LOGOUT_DONE = "已退出登录，当前账号已删除"
     LOGOUT_ALL_DONE = "已退出登录，所有账号已删除"
-    REFRESH_NO_ACCOUNT = "你还没有登录无限暖暖账号"
 
     @classmethod
     def link_ttl(cls) -> str:
@@ -73,7 +70,6 @@ class LoginMsg:
 
 class CardMsg:
     LOAD_FAILED = "卡片生成失败，请稍后再试"
-    EMPTY = "暂无可展示的数据"
     REFRESHING = "正在生成卡片，请稍候..."
 
 

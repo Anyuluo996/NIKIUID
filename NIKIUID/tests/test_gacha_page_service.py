@@ -18,7 +18,6 @@ import pytest
 from gsuid_core.plugins.NIKIUID.NIKIUID.utils.parser import (
     parse_gacha_args_text,
     parse_prefixed_command,
-    should_handle_compact_gacha_message,
 )
 from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import page_router
 
@@ -139,10 +138,6 @@ class TestGachaSubCommandParsing:
         assert parsed.kind == "gacha"
         assert parsed.pool_type == "limited_4"
         assert parsed.page == 2
-
-    def test_compact_detail_not_regex_handled(self):
-        """nkck详情 由 on_command 路径处理, 不需要正则监听"""
-        assert should_handle_compact_gacha_message("nkck详情") is False
 
     def test_detail_before_gacha_base(self):
         """'抽卡详情' 不能被 '抽卡' 抢先吃掉尾巴"""

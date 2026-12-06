@@ -1,12 +1,13 @@
 """祝福闪光卡片渲染"""
 
 from typing import Any
-from pathlib import Path
 from datetime import datetime
 
 from gsuid_core.logger import logger
 from gsuid_core.ai_core.trigger_bridge import ai_return
 
+from .render_cache import context_cache_key, make_render_cache, render_with_cache
+from .render_image import to_file_url
 from .resource.RESOURCE_PATH import NIKI_TEMPLATES, USER_DATA_PATH
 from .services.blessing_service import (
     bulk_download_icons,
@@ -14,16 +15,15 @@ from .services.blessing_service import (
     collect_blessing_icons,
 )
 
+# 渲染结果缓存: 同一份数据直接复用上次图片
+_RENDER_CACHE = make_render_cache()
+
 # 每页套装数(33 套按 suit_level 降序分页)
 PAGE_SIZE = 11
 
 BLESSING_ASSETS_DIR = USER_DATA_PATH / "blessing"
 
 POSITION_LABELS = {1: "头部", 2: "手部", 3: "脚部"}
-
-
-def _to_file_url(path: Path) -> str:
-    return f"file:///{str(path.resolve()).replace(chr(92), '/')}"
 
 
 def build_blessing_context(
@@ -141,7 +141,7 @@ async def render_blessing_card(
         def _local(url: str) -> str:
             name = icon_map.get(url or "")
             if name:
-                return _to_file_url(BLESSING_ASSETS_DIR / name)
+                return to_file_url(BLESSING_ASSETS_DIR / name)
             return url or ""
 
         # 转换渲染数据: 列头/行/格子全部换成模板直接可用的结构
@@ -187,7 +187,7 @@ async def render_blessing_card(
         if get_user_dir_fn and role_id:
             avatar_path = get_user_dir_fn(str(role_id)) / "avatar.png"
             if avatar_path.exists():
-                avatar_path_str = _to_file_url(avatar_path)
+                avatar_path_str = to_file_url(avatar_path)
         if not avatar_path_str:
             avatar_path_str = role_info.get("avatar", "")
 
@@ -207,14 +207,16 @@ async def render_blessing_card(
             "update_time": datetime.now().strftime("%Y-%m-%d %H:%M"),
         }
 
-        template = NIKI_TEMPLATES.get_template("blessing.html")
-        html_content = template.render(**context)
-
-        if render_fn:
-            return await render_fn(html_content)
-
-        logger.warning("render_fn not provided, returning None")
-        return None
+        # 同数据同页直接复用上次图片(渲染是整套流程里最贵的一步)
+        return await render_with_cache(
+            _RENDER_CACHE,
+            context_cache_key(context, "blessing.html"),
+            NIKI_TEMPLATES.get_template("blessing.html"),
+            context,
+            render_fn,
+            logger,
+            "niki祝福",
+        )
 
     except Exception as e:
         logger.exception(f"渲染祝福闪光卡片失败: {e}")

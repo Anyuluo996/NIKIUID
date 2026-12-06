@@ -13,10 +13,17 @@ from sqlmodel import Field, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gsuid_core.logger import logger
-from gsuid_core.utils.database.base_models import BaseIDModel, with_session
+from gsuid_core.utils.database.base_models import BaseIDModel, with_session, with_read_session
+
+from .cache import TimedCache
 
 # 用户目录名(uid/openid)只允许字母数字下划线短横线,杜绝 ../ 路径穿越
 _SAFE_UID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+# openid → (原文摘要, 已剥离 token 的解析结果)。摘要按原文实时校验,
+# 外部进程改库也能精确失效, 没有陈旧窗口; TTL 只用于回收内存。
+# 调用方约定只读不写该 dict(全仓已核对无原地修改)。
+_PARSED_CACHE = TimedCache(timeout=3600.0, maxsize=16)
 
 
 class NikiJournalData(BaseIDModel, table=True):
@@ -29,12 +36,13 @@ class NikiJournalData(BaseIDModel, table=True):
     data: str = Field(default="{}", title="完整 JSON 数据")
 
     @classmethod
-    @with_session
+    @with_read_session
     async def get_by_openid(
         cls,
         session: AsyncSession,
         openid: str,
     ) -> "NikiJournalData | None":
+        """纯查询挂 with_read_session: SQLite 上 @with_session 要排单写者闸门, 只读不该占。"""
         result = await session.execute(select(cls).where(cls.openid == openid).limit(1))
         return result.scalars().first()
 
@@ -110,7 +118,13 @@ async def load_cached_data(
         row = await NikiJournalData.get_by_openid(platform_user_id)
         if row is None:
             return None
-        data = json.loads(row.data) if row.data else None
+        raw = row.data or ""
+        # json.loads 整份快照(0.3~2MB)是命令路径上最贵的纯 CPU 步骤之一;
+        # 数据只在刷新时变, 按原文摘要复用上次解析结果, 命中即零解析。
+        cached = _PARSED_CACHE.get(platform_user_id)
+        if cached is not None and cached[0] == hash(raw):
+            return cached[1]
+        data = json.loads(raw) if raw else None
     except Exception as e:
         lg.error(f"加载缓存数据失败: {e}")
         return None
@@ -119,6 +133,7 @@ async def load_cached_data(
     # 不让它跟着缓存流进任何下游(页面 payload / 日志 / 调试输出)
     if isinstance(data, dict) and isinstance(data.get("login_info"), dict):
         data["login_info"].pop("token", None)
+    _PARSED_CACHE.set(platform_user_id, (hash(raw), data))
     return data
 
 

@@ -15,6 +15,7 @@ from gsuid_core.ai_core.trigger_bridge import ai_return
 from .cache import TimedCache
 from .models import PoolType, WardrobeFilterMode
 from .encoding import fix_encoding
+from .render_image import to_file_url
 from .resource.RESOURCE_PATH import NIKI_TEMPLATES, USER_DATA_PATH
 from .services.image_service import (
     THUMB_QUALITY,
@@ -133,7 +134,7 @@ def _resolve_evolution_counts(suit: dict[str, Any], owned_set: set[str]) -> tupl
 
 def _to_local_file_url(path: Any) -> str:
     try:
-        return f"file:///{str(path.resolve()).replace(chr(92), '/')}"
+        return to_file_url(path)
     except Exception:
         return ""
 
@@ -203,19 +204,26 @@ async def localize_images(clothes: list[dict]) -> None:
         name_fn=lambda n: thumb_name(n, THUMB_MAX_SIDE),
     )
 
+    # 同一次本地化里同一文件解析一次(同一图标跨套装重复出现时避免重复 stat/resolve)
+    local_memo: dict[tuple[str, str, int], str] = {}
+
     def _local(url: str, folder: Any, thumb_folder: Any, max_side: int) -> str:
         if not url:
             return url
         filename = url.split("/")[-1]
         if not filename.endswith(".png"):
             filename += ".png"
+        memo_key = (str(thumb_folder), filename, max_side)
+        if memo_key in local_memo:
+            return local_memo[memo_key]
         thumb_path = thumb_folder / thumb_name(filename, max_side)
         if thumb_path.is_file():
-            return _to_local_file_url(thumb_path)
-        local_path = folder / filename
-        if local_path.exists():
-            return _to_local_file_url(local_path)
-        return url
+            result = _to_local_file_url(thumb_path)
+        else:
+            local_path = folder / filename
+            result = _to_local_file_url(local_path) if local_path.exists() else url
+        local_memo[memo_key] = result
+        return result
 
     for suit in clothes:
         suit["imgUrl"] = _local(suit.get("imgUrl") or "", SUITS_DIR, THUMB_SUITS_DIR, THUMB_MAX_SIDE)

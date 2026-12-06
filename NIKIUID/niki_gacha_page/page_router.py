@@ -64,6 +64,11 @@ GACHA_PAGE_TTL = 600  # 10 分钟, 与登录链接一致
 
 _PAGE_CACHE = TimedCache(timeout=GACHA_PAGE_TTL, maxsize=500)
 _DETAIL_CACHE = TimedCache(timeout=GACHA_PAGE_TTL, maxsize=500)
+# "{token}:gz"/"{token}:raw" → 序列化(+gzip)好的 /data 响应体。
+# payload 在 token 生命周期内不可变, 序列化与压缩只算一次。
+_WIRE_CACHE = TimedCache(timeout=GACHA_PAGE_TTL, maxsize=1000)
+# 模板名 → (模板 mtime, 渲染好的静态页壳 HTML); mtime 变了(开发期改模板)自动重渲染。
+_SHELL_CACHE: dict[str, tuple[float, str]] = {}
 
 # 页面图标缩档: 显示最大 54px(@2x=108px), 128/192 足够, 比 256px 档小约 3 倍
 PAGE_CLOTH_MAX_SIDE = 128
@@ -533,19 +538,32 @@ async def niki_gacha_asset_avatar(uid: str):
 _NO_STORE_HEADERS = {"Cache-Control": "no-store", "Vary": "Accept-Encoding"}
 
 
-def _json_maybe_gzip(request: Request, payload: dict) -> Response:
-    """JSON 紧凑序列化 + 按协商压缩; 只作用于 /data 类大响应, 不动全局中间件。"""
+def _json_maybe_gzip(request: Request, payload: dict, wire_key: str | None = None) -> Response:
+    """JSON 紧凑序列化 + 按协商压缩; 只作用于 /data 类大响应, 不动全局中间件。
+
+    wire_key 非空时, 序列化/压缩结果按 key 复用(payload 不可变, 每视图重算纯属浪费)。
+    """
+    if wire_key is not None:
+        want_gzip = "gzip" in request.headers.get("accept-encoding", "").lower()
+        cached = _WIRE_CACHE.get(f"{wire_key}:{'gz' if want_gzip else 'raw'}")
+        if cached is not None:
+            headers = dict(_NO_STORE_HEADERS)
+            if want_gzip:
+                headers["Content-Encoding"] = "gzip"
+            return Response(cached, media_type="application/json", headers=headers)
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     headers = dict(_NO_STORE_HEADERS)
     if len(body) > 1024 and "gzip" in request.headers.get("accept-encoding", "").lower():
         body = gzip.compress(body)
         headers["Content-Encoding"] = "gzip"
+    if wire_key is not None:
+        _WIRE_CACHE.set(f"{wire_key}:{'gz' if headers.get('Content-Encoding') else 'raw'}", body)
     return Response(body, media_type="application/json", headers=headers)
 
 
 @app.get("/niki/gacha/{token}/data")
 async def niki_gacha_page_data(token: str, request: Request):
-    """网页拉取全量抽取数据(不缓存; 大 JSON 走 gzip)。"""
+    """网页拉取全量抽取数据(no-store 头; 服务端序列化+gzip 按 token 复用)。"""
     payload = _PAGE_CACHE.get(token)
     if payload is None:
         return JSONResponse(
@@ -553,7 +571,7 @@ async def niki_gacha_page_data(token: str, request: Request):
             status_code=404,
             headers={"Cache-Control": "no-store"},
         )
-    return _json_maybe_gzip(request, payload)
+    return _json_maybe_gzip(request, payload, wire_key=token)
 
 
 @app.get("/niki/gacha/{token}/suit/{sid}")
@@ -568,11 +586,20 @@ async def niki_gacha_page_suit(token: str, sid: str, request: Request):
 
 
 def _render_cached_page(token: str, template_name: str, log_tag: str) -> HTMLResponse:
-    """按 token 渲染缓存页面(过期返回 _EXPIRED_HTML, 禁止缓存)。"""
+    """按 token 渲染缓存页面(过期返回 _EXPIRED_HTML, 禁止缓存)。
+
+    页壳模板不含任何上下文变量, 输出与 token 无关 —— 按模板 mtime 复用渲染结果。
+    """
     if _PAGE_CACHE.get(token) is None:
         return HTMLResponse(_EXPIRED_HTML, headers={"Cache-Control": "no-store"})
     try:
-        html = NIKI_TEMPLATES.get_template(template_name).render()
+        tpl = NIKI_TEMPLATES.get_template(template_name)
+        mtime = Path(tpl.filename).stat().st_mtime
+        cached = _SHELL_CACHE.get(template_name)
+        if cached is None or cached[0] != mtime:
+            cached = (mtime, tpl.render())
+            _SHELL_CACHE[template_name] = cached
+        html = cached[1]
     except Exception as e:
         logger.exception(f"[{log_tag}] 模板渲染失败: {e}")
         return HTMLResponse("<h1>template error</h1>", status_code=500)

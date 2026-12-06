@@ -16,7 +16,7 @@ from gsuid_core.logger import logger
 from ..utils import get_api_session
 from ..database import NikiUser
 from ..encoding import fix_encoding
-from ..storage_cache import save_cached_data
+from ..storage_cache import get_user_dir, save_cached_data
 from ..storage_assets import download_suit_images
 from .journal_service import JournalFetchError, fetch_journal_data
 from ..resource.RESOURCE_PATH import USER_DATA_PATH
@@ -145,8 +145,7 @@ async def refresh_user_data(
     try:
         avatar_url = role_info.get("avatar", "")
         if avatar_url and uid:
-            user_dir = USER_DATA_PATH / uid
-            user_dir.mkdir(parents=True, exist_ok=True)
+            user_dir = get_user_dir(USER_DATA_PATH, uid, create=True)
             avatar_path = user_dir / "avatar.png"
             async with get_api_session().get(avatar_url, timeout=aiohttp.ClientTimeout(total=20)) as resp:
                 if resp.status == 200:

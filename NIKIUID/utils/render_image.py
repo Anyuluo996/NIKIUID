@@ -27,6 +27,7 @@ from collections.abc import Iterable
 from gsuid_core.logger import logger
 from gsuid_core.utils.html_render import render_html_to_bytes
 
+from .cache import TimedCache
 from .resource.RESOURCE_PATH import USER_DATA_PATH
 from .services.image_service import INLINE_MAX_SIDE, prepare_inline_asset
 
@@ -49,8 +50,11 @@ _MIME_BY_EXT = {
     "webp": "image/webp",
 }
 
+# data URI 记忆缓存: 条目是单文件 base64(几 KB~几十 KB), 按 路径+mtime 失效
+_DATA_URI_CACHE = TimedCache(timeout=300.0, maxsize=512)
 
-def _path_to_file_url(abs_path: Path) -> str:
+
+def to_file_url(abs_path: Path) -> str:
     """把绝对路径转成 file:/// URL(Windows 反斜杠转正斜杠)。"""
     return f"file:///{str(abs_path).replace(chr(92), '/')}"
 
@@ -79,7 +83,7 @@ def _absolutize_img_src(html: str, extra_base: Path | None = None) -> str:
                 logger.warning(f"拒绝越界路径: {rel}")
                 return m.group(0)
             if abs_path.exists():
-                url = _path_to_file_url(abs_path)
+                url = to_file_url(abs_path)
                 return f'src="{url}"'
             # 文件不存在,保留原样(让模板的 onerror 兜底)
             return m.group(0)
@@ -97,7 +101,7 @@ def _absolutize_img_src(html: str, extra_base: Path | None = None) -> str:
                 logger.warning(f"拒绝越界路径: {rel}")
                 return m.group(0)
             if abs_path.exists():
-                url = _path_to_file_url(abs_path)
+                url = to_file_url(abs_path)
                 return f'url("{url}")'
             return m.group(0)
 
@@ -117,7 +121,7 @@ def _absolutize_img_src(html: str, extra_base: Path | None = None) -> str:
         def repl_extra(m: re.Match[str]) -> str:
             abs_path = (extra_base / m.group(1)).resolve()
             if abs_path.exists():
-                url = _path_to_file_url(abs_path)
+                url = to_file_url(abs_path)
                 return f'src="{url}"'
             return m.group(0)
 
@@ -127,12 +131,27 @@ def _absolutize_img_src(html: str, extra_base: Path | None = None) -> str:
 
 
 def _load_data_uris(paths: Iterable[Path]) -> dict[str, str]:
-    """读文件 + base64, 返回 {str(path): data URI}; 读不了的文件不出现在结果里。"""
+    """读文件 + base64, 返回 {str(path): data URI}; 读不了的文件不出现在结果里。
+
+    按 路径+mtime 记忆上次结果(模板图标跨渲染重复引用, 内容不变时免重复读盘+编码)。
+    """
     out: dict[str, str] = {}
+    pending: list[tuple[Path, str]] = []
     for img_path in paths:
         key = str(img_path)
         if key in out:
             continue
+        try:
+            mtime = img_path.stat().st_mtime_ns
+        except OSError:
+            continue
+        cache_key = f"{key}|{mtime}"
+        cached = _DATA_URI_CACHE.get(cache_key)
+        if cached is not None:
+            out[key] = cached
+        else:
+            pending.append((img_path, cache_key))
+    for img_path, cache_key in pending:
         try:
             data = img_path.read_bytes()
         except Exception as e:
@@ -140,7 +159,9 @@ def _load_data_uris(paths: Iterable[Path]) -> dict[str, str]:
             continue
         ext = img_path.suffix.lower().lstrip(".")
         mime = _MIME_BY_EXT.get(ext, "image/png")
-        out[key] = f"data:{mime};base64,{base64.b64encode(data).decode()}"
+        uri = f"data:{mime};base64,{base64.b64encode(data).decode()}"
+        out[str(img_path)] = uri
+        _DATA_URI_CACHE.set(cache_key, uri)
     return out
 
 

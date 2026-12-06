@@ -7,7 +7,11 @@ from datetime import datetime
 from gsuid_core.logger import logger
 from gsuid_core.ai_core.trigger_bridge import ai_return
 
+from .render_cache import context_cache_key, make_render_cache, render_with_cache
 from .resource.RESOURCE_PATH import NIKI_TEMPLATES
+
+# 渲染结果缓存: 同一份数据直接复用上次图片
+_RENDER_CACHE = make_render_cache()
 
 # exploreResMax 缺失时的分母兜底(2026-11-28 3.0 版本值, 会随版本过期)
 _RES_MAX_FALLBACK = {
@@ -509,14 +513,16 @@ async def render_journal_card(
         # 数据已拿到、图片未生成,给 AI 注入文字摘要(普通触发时静默)
         _ai_return_journal(context)
 
-        template = NIKI_TEMPLATES.get_template("niki_journal.html")
-        html_content = template.render(**context)
-
-        if render_fn:
-            return await render_fn(html_content)
-
-        logger.warning("render_fn not provided, returning None")
-        return None
+        # 同数据直接复用上次图片(渲染是整套流程里最贵的一步)
+        return await render_with_cache(
+            _RENDER_CACHE,
+            context_cache_key(context, "niki_journal.html"),
+            NIKI_TEMPLATES.get_template("niki_journal.html"),
+            context,
+            render_fn,
+            logger,
+            "niki手账",
+        )
 
     except Exception as e:
         logger.error(f"渲染奇想手账卡片失败: {e}")

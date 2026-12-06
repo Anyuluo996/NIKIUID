@@ -143,6 +143,23 @@ async def bulk_convert_webp(
     sem = asyncio.Semaphore(concurrency)
     done = 0
 
+    # 先在单个线程里批量 stat: 已新鲜的整批跳过 —— 逐文件一个 executor hop
+    # + 3~4 次 stat 在缓存全热时是纯调度开销(全页 ~900 个文件时尤其明显)
+    def _fresh_names() -> set[str]:
+        fresh: set[str] = set()
+        for n in names:
+            src = src_dir / n
+            dst = dst_dir / name_fn(n)
+            try:
+                if src.is_file() and dst.is_file() and dst.stat().st_mtime >= src.stat().st_mtime:
+                    fresh.add(n)
+            except OSError:
+                pass
+        return fresh
+
+    fresh = await loop.run_in_executor(None, _fresh_names)
+    done = len(fresh)
+
     async def _one(name: str) -> None:
         nonlocal done
         src = src_dir / name
@@ -160,7 +177,7 @@ async def bulk_convert_webp(
         if ok:
             done += 1
 
-    await asyncio.gather(*(_one(n) for n in names))
+    await asyncio.gather(*(_one(n) for n in names if n not in fresh))
     log.info(f"[image] WebP 转换: {done}/{len(names)} ({src_dir.name}, {max_side}px)")
 
 

@@ -114,7 +114,7 @@ class NikiUser(User, table=True):
         self.cookie = value or ""
 
     @classmethod
-    @with_session
+    @with_read_session
     async def get_active(
         cls: type[T_NikiUser],
         session: AsyncSession,
@@ -125,6 +125,8 @@ class NikiUser(User, table=True):
 
         只要求 openid / cookie 非空, 不按 status 过滤 —— 插件里没有任何地方调用
         mark_expired(), token 是否失效由各数据接口按返回值判断。
+
+        纯查询挂 with_read_session: SQLite 上 @with_session 要排单写者闸门, 只读不该占。
         """
         result = await session.execute(
             select(cls)
@@ -247,14 +249,14 @@ class NikiUser(User, table=True):
         return True
 
     @classmethod
-    @with_session
+    @with_read_session
     async def list_accounts(
         cls: type[T_NikiUser],
         session: AsyncSession,
         user_id: str,
         bot_id: str,
     ) -> list[T_NikiUser]:
-        """列出该用户绑定的所有账号,按更新时间倒序。"""
+        """列出该用户绑定的所有账号,按更新时间倒序(纯查询,不占写闸门)。"""
         result = await session.execute(
             select(cls)
             .where(

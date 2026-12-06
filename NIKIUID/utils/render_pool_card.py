@@ -11,9 +11,10 @@ from datetime import datetime
 from gsuid_core.logger import logger
 from gsuid_core.ai_core.trigger_bridge import ai_return
 
+from .render_image import to_file_url
 from ..niki_config.prefix import niki_prefix
 from .render_wardrobe_card import SUITS_DIR
-from .services.pool_service import format_date, format_time, format_countdown, format_schedule_text
+from .services.pool_service import _suits_text, format_date, format_time, format_countdown, format_schedule_text
 from .resource.RESOURCE_PATH import NIKI_TEMPLATES
 from .services.image_service import (
     THUMB_QUALITY,
@@ -30,10 +31,6 @@ URGENT_SECONDS = 24 * 3600
 
 # 「最近结束」区块显示几期
 RECENT_COUNT = 3
-
-
-def _to_file_url(path) -> str:
-    return f"file:///{str(path.resolve()).replace(chr(92), '/')}"
 
 
 async def localize_suit_previews(urls: list[str]) -> dict[str, str]:
@@ -54,15 +51,11 @@ async def localize_suit_previews(urls: list[str]) -> dict[str, str]:
     for url in unique:
         thumb = THUMB_SUITS_DIR / thumb_name(png_name_of_url(url), THUMB_MAX_SIDE)
         if thumb.is_file():
-            mapping[url] = _to_file_url(thumb)
+            mapping[url] = to_file_url(thumb)
             continue
         original = SUITS_DIR / png_name_of_url(url)
-        mapping[url] = _to_file_url(original) if original.exists() else url
+        mapping[url] = to_file_url(original) if original.exists() else url
     return mapping
-
-
-def _suits_text(pool: dict[str, Any]) -> str:
-    return " · ".join(f"{s['level_label']} {s['name']}" for s in pool["suits"] if s["name"])
 
 
 def build_pool_context(schedule: dict[str, Any], now: int) -> dict[str, Any]:

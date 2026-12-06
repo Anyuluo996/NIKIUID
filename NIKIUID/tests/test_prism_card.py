@@ -11,7 +11,6 @@ from gsuid_core.plugins.NIKIUID.NIKIUID.utils.parser import (
     CommandParseError,
     parse_gacha_args_text,
     parse_prefixed_command,
-    should_handle_compact_gacha_message,
 )
 from gsuid_core.plugins.NIKIUID.NIKIUID.niki_gacha_page import page_router
 from gsuid_core.plugins.NIKIUID.NIKIUID.utils.resource.RESOURCE_PATH import NIKI_TEMPLATES
@@ -110,11 +109,6 @@ class TestPrismCommandParsing:
             parse_gacha_args_text("棱镜")
         with pytest.raises(CommandParseError):
             parse_gacha_args_text("棱镜页面")
-
-    def test_compact_routing(self):
-        assert should_handle_compact_gacha_message("nk抽卡棱镜") is True
-        assert should_handle_compact_gacha_message("nk抽卡4") is True
-        assert should_handle_compact_gacha_message("nk抽卡页面") is False
 
 
 class TestPrismContextAndRender:

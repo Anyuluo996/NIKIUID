@@ -49,12 +49,8 @@ _GACHA_SUB_BASES: list[tuple[str, CommandKind]] = sorted(
     key=lambda item: len(item[0]),
     reverse=True,
 )
-_GACHA_DISPLAY_TOKENS = {
-    "统计": "统计",
-    "tj": "统计",
-    "记录": "记录",
-    "jl": "记录",
-}
+# 统计/记录 是同义别名, 接受但不改变视图(生产从未读过 display_label)
+_GACHA_DISPLAY_TOKENS = ("统计", "tj", "记录", "jl")
 _GACHA_SCOPE_TOKENS = {
     "全": "all",
     "all": "all",
@@ -85,34 +81,13 @@ _GACHA_POOL_TOKENS: list[tuple[str, PoolType]] = [
 ]
 _GACHA_TOKENS = sorted(
     (
-        [(token, ("display", value)) for token, value in _GACHA_DISPLAY_TOKENS.items()]
+        [(token, ("display", None)) for token in _GACHA_DISPLAY_TOKENS]
         + [(token, ("scope", value)) for token, value in _GACHA_SCOPE_TOKENS.items()]
         + [(token, ("pool", value)) for token, value in _GACHA_POOL_TOKENS]
     ),
     key=lambda item: len(item[0]),
     reverse=True,
 )
-
-_EXACT_GACHA_COMMANDS = {
-    "niki抽卡",
-    "nk抽卡",
-    "niki抽卡统计",
-    "nk抽卡统计",
-    "niki抽卡记录",
-    "nk抽卡记录",
-    "nikick",
-    "nkck",
-    "nikicktj",
-    "nkcktj",
-    "nikickjl",
-    "nkckjl",
-    "niki抽卡详情",
-    "nk抽卡详情",
-    "niki抽卡页面",
-    "nk抽卡页面",
-    "niki抽卡网页",
-    "nk抽卡网页",
-}
 
 
 @dataclass(frozen=True)
@@ -121,7 +96,6 @@ class ParsedCommand:
     pool_type: PoolType = "limited_5"
     # 默认"抽到过"(含未抽齐): ownedSuitIds 只含齐套套装, 会漏掉抽了一部分的
     filter_mode: WardrobeFilterMode = "drawn"
-    display_label: str = "统计"
     page: int = 1
 
 
@@ -168,31 +142,6 @@ def parse_gacha_args_text(text: str) -> ParsedCommand:
     return _parse_gacha_tail(compact)
 
 
-def should_handle_compact_gacha_message(text: str) -> bool:
-    """判断是否需要走全消息监听的紧凑抽卡解析。"""
-    stripped = _strip_command_prefix(text)
-    if not stripped or re.search(r"\s", stripped):
-        return False
-
-    compact_text = _compact(stripped)
-    if compact_text in _EXACT_GACHA_COMMANDS:
-        return False
-
-    prefix, rest = _split_prefix(compact_text)
-    if prefix is None:
-        return False
-
-    if not any(rest.startswith(base) for base in _GACHA_BASES):
-        return False
-
-    try:
-        parsed = parse_prefixed_command(compact_text)
-    except CommandParseError:
-        return True
-
-    return parsed is not None and parsed.kind == "gacha"
-
-
 def build_gacha_parse_error_message() -> str:
     return (
         "抽卡参数无法识别，请使用：\n"
@@ -207,7 +156,6 @@ def _parse_gacha_tail(tail: str, kind: CommandKind = "gacha") -> ParsedCommand:
 
     pool_type: PoolType = "limited_5"
     filter_mode: WardrobeFilterMode = "drawn"
-    display_label = "统计"
     page = 1
     seen_pool: PoolType | None = None
     remaining = tail
@@ -233,9 +181,7 @@ def _parse_gacha_tail(tail: str, kind: CommandKind = "gacha") -> ParsedCommand:
                 matched = True
                 remaining = remaining[len(token) :]
 
-                if token_type == "display":
-                    display_label = str(token_value)
-                elif token_type == "scope":
+                if token_type == "scope":
                     filter_mode = "all"
                 elif token_type == "pool":
                     next_pool = token_value
@@ -266,7 +212,6 @@ def _parse_gacha_tail(tail: str, kind: CommandKind = "gacha") -> ParsedCommand:
         kind=kind,
         pool_type=pool_type,
         filter_mode=filter_mode,
-        display_label=display_label,
         page=page,
     )
 

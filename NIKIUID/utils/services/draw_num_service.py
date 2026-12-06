@@ -19,22 +19,14 @@
 - 星冕池(suit level=8 / gacha rarity=8): 单件 drawNum = times_from_last_star_crown + 1
 """
 
-import re
 import json
 from typing import Any
 from collections import defaultdict
 from dataclasses import field, asdict, dataclass
 
-import aiohttp
-
 from gsuid_core.logger import logger
 
-from ..constants import CLIENT_ID, MYL_API_BASE
-
 # logger 由 gsuid_core.logger 提供
-
-# 进化套装 suit_id 末尾 2 位表示进化序号，前 5 位是基础套装 suit_id
-_EVOLUTION_SUIT_PATTERN = re.compile(r"^(\d{5})(\d{2})$")
 
 
 @dataclass
@@ -112,101 +104,6 @@ def decompress_snappy_payload(raw: bytes) -> bytes:
     module_file = getattr(snappy, "__file__", None)
     location = f"（当前模块: {module_file}）" if module_file else ""
     raise RuntimeError("检测到错误的 snappy 模块，请卸载 snappy 并安装 python-snappy" + location)
-
-
-async def parse_note_book_info(
-    token: str,
-    openid: str,
-    client_id: int | None = None,
-) -> dict[str, SuitDrawInfo] | None:
-    """解析 note/book/info API，计算各套装共鸣抽数
-
-    Args:
-        token: 登录 token
-        openid: 用户 openid
-        client_id: 客户端ID
-
-    Returns:
-        {suit_id: SuitDrawInfo} 字典，失败返回 None
-    """
-    cid = client_id or CLIENT_ID
-
-    try:
-        from ..auth.passport import myl_sign_params
-
-        params = myl_sign_params(
-            {
-                "client_id": cid,
-                "token": token,
-                "openid": openid,
-            }
-        )
-
-        async with aiohttp.ClientSession() as session:
-            async with session.post(
-                f"{MYL_API_BASE}/v1/strategy/user/note/book/info",
-                json=params,
-                headers={"referer": "https://myl.nuanpaper.com/"},
-                timeout=aiohttp.ClientTimeout(total=30),
-            ) as resp:
-                if resp.status != 200:
-                    logger.warning(f"note/book/info API 返回状态码 {resp.status}")
-                    return None
-
-                raw = await resp.read()
-
-        return parse_note_book_info_from_raw(raw)
-
-    except ImportError:
-        logger.error("snappy 未安装，请运行: pip install python-snappy")
-        return None
-    except Exception as e:
-        logger.error(f"解析 note/book/info 失败: {e}")
-        return None
-
-
-def parse_note_book_info_from_raw(raw: bytes) -> dict[str, SuitDrawInfo] | None:
-    """从 note/book/info 的原始响应计算共鸣抽数
-
-    接收 snappy 压缩的原始字节数据，解压后计算各套装共鸣抽数。
-
-    Args:
-        raw: note/book/info API 返回的原始字节
-
-    Returns:
-        {suit_id: SuitDrawInfo} 字典，失败返回 None
-    """
-    try:
-        decompressed = decompress_snappy_payload(raw)
-        data = json.loads(decompressed.decode("utf-8"))
-        return parse_note_book_info_from_decompressed(data)
-    except ImportError:
-        logger.error("snappy 未安装，请运行: pip install python-snappy")
-        return None
-    except Exception as e:
-        logger.error(f"解析 note/book/info 原始数据失败: {e}")
-        return None
-
-
-def parse_note_book_info_from_decompressed(
-    data: dict[str, Any],
-) -> dict[str, SuitDrawInfo] | None:
-    """从 note/book/info 的已解压数据计算共鸣抽数
-
-    注意: 此路径没有 suit/list 的 cloths 明细, 单件名字/图标为空,
-    生产环境应使用 parse_note_book_info_with_suit_list。
-
-    Args:
-        data: note/book/info API 返回的已解压 JSON 数据
-
-    Returns:
-        {suit_id: SuitDrawInfo} 字典，失败返回 None
-    """
-    try:
-        return compute_draw_info(data.get("info_from_self", {}).get("gacha_list", []), [])
-    except Exception as e:
-        logger.error(f"计算共鸣抽数失败: {e}")
-        return None
 
 
 def parse_note_book_info_with_suit_list(
@@ -508,18 +405,6 @@ def compute_draw_info(
 
     logger.info(f"共鸣抽数计算完成(前端复刻算法), 覆盖 {len(result)} 个套装")
     return result
-
-
-def _get_base_suit_id(suit_id: str) -> str:
-    """从 suit_id 提取基础套装 ID
-
-    进化套装 suit_id 如 1035501 -> 基础套装 10355
-    基础套装 suit_id 如 10355 -> 基础套装 10355(无进化后缀, 直接返回)
-    """
-    m = _EVOLUTION_SUIT_PATTERN.match(suit_id)
-    if m:
-        return m.group(1)
-    return suit_id
 
 
 def merge_draw_info_to_suit_card_list(

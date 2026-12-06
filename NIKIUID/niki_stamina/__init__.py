@@ -19,18 +19,15 @@ from gsuid_core.ai_core.trigger_bridge import ai_return
 from ..utils.msgs import CommonMsg, send_niki_notify
 from ..utils.session import require_user
 from ..utils.render_image import render_html_to_image
-from ..utils.storage_cache import load_cached_data
+from ..utils.storage_cache import get_user_dir, load_cached_data
 from ..utils.resource.RESOURCE_PATH import (
     NIKI_TEMPLATES,
     USER_DATA_PATH,
 )
-from ..utils.services.stamina_service import fetch_realtime_stamina
+from ..utils.services.stamina_service import ENERGY_MAX, DAILY_TASK_MAX, fetch_realtime_stamina
 
 sv_niki_stamina = SV("niki体力")
 
-# 能量上限(满级)
-ENERGY_MAX = 350
-DAILY_TASK_MAX = 500
 # 每个派遣任务的总时长(秒)= 20 小时(参考 docs/API_USAGE.md dispatch 数据源分析)
 DISPATCH_TOTAL_SECONDS = 20 * 3600
 
@@ -217,7 +214,7 @@ async def niki_stamina_cmd(bot: Bot, ev: Event):
         data_source = "缓存"
 
     uid = user.uid or user.openid
-    user_dir = USER_DATA_PATH / uid
+    user_dir = get_user_dir(USER_DATA_PATH, uid)
     avatar_file = user_dir / "avatar.png"
 
     # 3. 实时成功时: 昵称/等级/头像优先用数据库字段和本地文件, 只有缺了才回读缓存

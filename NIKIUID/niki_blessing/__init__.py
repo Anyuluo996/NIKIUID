@@ -17,7 +17,7 @@ from gsuid_core.segment import MessageSegment
 from ..utils.msgs import CardMsg, CommonMsg, send_niki_notify
 from ..utils.session import require_user
 from ..utils.render_image import render_html_to_image
-from ..utils.storage_cache import load_cached_data
+from ..utils.storage_cache import get_user_dir, load_cached_data
 from ..niki_config.niki_config import NikiConfig
 from ..utils.render_blessing_card import render_blessing_card
 from ..utils.resource.RESOURCE_PATH import USER_DATA_PATH
@@ -82,7 +82,7 @@ async def niki_blessing_cmd(bot: Bot, ev: Event):
     )
 
     uid = user.uid or user.openid
-    user_dir = USER_DATA_PATH / uid
+    user_dir = get_user_dir(USER_DATA_PATH, uid)
     max_width = float(NikiConfig.get_config("NikiRenderScale").data)
 
     image_bytes = await render_blessing_card(

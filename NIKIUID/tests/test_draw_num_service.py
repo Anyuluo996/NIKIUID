@@ -11,7 +11,6 @@ from gsuid_core.plugins.NIKIUID.NIKIUID.utils.services.draw_num_service import (
     GachaRecord,
     _i18n_text,
     _split_two,
-    _get_base_suit_id,
     _parse_gacha_list,
     _parse_json_field,
     compute_draw_info,
@@ -47,28 +46,6 @@ def _suit(suit_id="10355", level=5, card_type=2, pool="2", cloths=SUIT_CLOTHS, e
         suit["evolutions2"] = '{"evolution_suit_id": "1035502"}'
         suit["evolutions3"] = '{"evolution_suit_id": "1035503"}'
     return suit
-
-
-class TestGetBaseSuitId:
-    """进化套装 ID 提取: 7 位 → 5 位基础"""
-
-    def test_seven_digit(self):
-        assert _get_base_suit_id("1035501") == "10355"
-
-    def test_five_digit_passthrough(self):
-        assert _get_base_suit_id("10355") == "10355"
-
-    def test_too_short(self):
-        assert _get_base_suit_id("103") == "103"
-
-    def test_eight_digit_passthrough(self):
-        assert _get_base_suit_id("10355001") == "10355001"
-
-    def test_non_digit(self):
-        assert _get_base_suit_id("abc") == "abc"
-
-    def test_empty(self):
-        assert _get_base_suit_id("") == ""
 
 
 class TestHelpers:

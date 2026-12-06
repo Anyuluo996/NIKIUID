@@ -16,7 +16,6 @@ from gsuid_core.models import Event
 from gsuid_core.segment import MessageSegment
 
 from ..utils.msgs import CardMsg, CommonMsg, send_niki_notify
-from ..utils.cache import TimedCache  # noqa: F401  (保留给后续扩展)
 from ..utils.parser import (
     CommandParseError,
     parse_gacha_args_text,
@@ -25,7 +24,7 @@ from ..utils.parser import (
 )
 from ..utils.session import require_user
 from ..utils.render_image import render_html_to_image
-from ..utils.storage_cache import load_cached_data
+from ..utils.storage_cache import get_user_dir, load_cached_data
 from ..niki_config.niki_config import NikiConfig
 from ..utils.render_prism_card import render_prism_card
 from ..utils.render_journal_card import render_journal_card
@@ -39,13 +38,6 @@ sv_niki_gacha = SV("niki抽卡")
 _PAGE_SIZE_BANNER = 8
 
 _GACHA_KINDS = ("gacha", "gacha_detail", "gacha_page")
-
-
-async def _get_user_data_dir(uid: str) -> "object":
-    """获取用户数据目录(USER_DATA_PATH/{uid})。"""
-    user_dir = USER_DATA_PATH / uid
-    user_dir.mkdir(parents=True, exist_ok=True)
-    return user_dir
 
 
 @sv_niki_card.on_command(
@@ -75,7 +67,7 @@ async def niki_card_cmd(bot: Bot, ev: Event):
     await bot.send(f"[无限暖暖] {CardMsg.REFRESHING}", at_sender=bool(ev.group_id))
 
     uid = user.uid or user.openid
-    user_dir = USER_DATA_PATH / uid
+    user_dir = get_user_dir(USER_DATA_PATH, uid)
 
     max_width = float(NikiConfig.get_config("NikiRenderScale").data)
 
@@ -184,7 +176,7 @@ async def _handle_gacha(bot: Bot, ev: Event, args_text: str) -> None:
     )
 
     uid = user.uid or user.openid
-    user_dir = USER_DATA_PATH / uid
+    user_dir = get_user_dir(USER_DATA_PATH, uid)
     max_width = float(NikiConfig.get_config("NikiRenderScale").data)
 
     render_fn = lambda html, _pool="", _num=0: render_html_to_image(  # noqa: E731
@@ -239,7 +231,7 @@ async def _handle_gacha_page(bot: Bot, ev: Event) -> None:
     ok, msg = await create_gacha_page(
         data=data.get("journal_data", {}),
         login_info=data.get("login_info"),
-        get_user_dir_fn=lambda _uid: USER_DATA_PATH / uid,
+        get_user_dir_fn=lambda _uid: get_user_dir(USER_DATA_PATH, uid),
     )
     if ok:
         await bot.send(f"[无限暖暖] {msg}", at_sender=bool(ev.group_id))
