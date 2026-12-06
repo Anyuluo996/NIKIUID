@@ -24,8 +24,8 @@ import aiohttp
 from gsuid_core.logger import logger
 
 from ..utils import get_api_session
+from .myl_api import post_myl_api
 from ..constants import CLIENT_ID, MYL_API_BASE
-from ..auth.passport import myl_sign_params
 
 # exploreResMax.json 的 KV 地址(前端硬编码)
 EXPLORE_RES_MAX_URL = "https://assets.papegames.com/kv/2d65c7f3-4ef0-4e93-8ad2-7738b532d8aa/exploreResMax.json"
@@ -191,70 +191,50 @@ async def fetch_resource_map(
             "openid": openid,
         }
         session = get_api_session()
-        timeout = aiohttp.ClientTimeout(total=30)
 
         async def _stage_list() -> dict[str, list[dict]]:
-            # stage 刷点(室内关卡)
-            try:
-                stage_data = myl_sign_params(base_params.copy())
-                async with session.post(
-                    f"{MYL_API_BASE}/v1/strategy/map/stage/spawner/list",
-                    json=stage_data,
-                    timeout=timeout,
-                ) as resp:
-                    if resp.status == 200:
-                        raw = await resp.read()
-                        return _decode_snappy_json(raw).get("stages") or {}
-            except Exception as e:
-                logger.warning(f"[explore] stage/spawner/list 失败: {e}")
-            return {}
+            # stage 刷点(室内关卡); 失败返回空, 由占位/回退逻辑兜底
+            res = await post_myl_api(
+                session,
+                f"{MYL_API_BASE}/v1/strategy/map/stage/spawner/list",
+                base_params,
+                tag="explore/stage",
+                decode=_decode_snappy_json,
+                ok_codes=None,
+            )
+            return (res or {}).get("stages") or {}
 
         async def _world(world: str) -> tuple[dict, list[dict]]:
             """单个 world 的 catalog + spawner, 失败的部分为空。"""
-            catalog_lists_w: dict = {}
-            spawner_list: list[dict] = []
-            try:
-                cat_data = myl_sign_params(base_params.copy())
-                async with session.post(
-                    f"{MYL_API_BASE}/v1/strategy/map/catalog/list",
-                    json={**cat_data, "world_id": world},
-                    timeout=timeout,
-                ) as resp:
-                    if resp.status == 200:
-                        catalog_lists_w = (await resp.json()).get("data") or {}
-            except Exception as e:
-                logger.warning(f"[explore] catalog/list({world}) 失败: {e}")
-
-            try:
-                spawn_data = myl_sign_params(base_params.copy())
-                async with session.post(
-                    f"{MYL_API_BASE}/v1/strategy/map/spawner/list",
-                    json={**spawn_data, "catalog_type_id": [], "world_id": world},
-                    timeout=timeout,
-                ) as resp:
-                    if resp.status == 200:
-                        raw = await resp.read()
-                        spawner_list = _decode_snappy_json(raw).get("list") or []
-            except Exception as e:
-                logger.warning(f"[explore] spawner/list({world}) 失败: {e}")
-            return catalog_lists_w, spawner_list
+            cat_res = await post_myl_api(
+                session,
+                f"{MYL_API_BASE}/v1/strategy/map/catalog/list",
+                {**base_params, "world_id": world},
+                tag=f"explore/catalog/{world}",
+                ok_codes=None,
+            )
+            spawn_res = await post_myl_api(
+                session,
+                f"{MYL_API_BASE}/v1/strategy/map/spawner/list",
+                {**base_params, "catalog_type_id": [], "world_id": world},
+                tag=f"explore/spawner/{world}",
+                decode=_decode_snappy_json,
+                ok_codes=None,
+            )
+            return (cat_res or {}).get("data") or {}, (spawn_res or {}).get("list") or []
 
         async def _user_info() -> dict[str, Any]:
             # map/user/info(已获得的 star/dewdrop/pillar ID 列表)
             if map_user_info:
                 return map_user_info
-            try:
-                mu_data = myl_sign_params(base_params.copy())
-                async with session.post(
-                    f"{MYL_API_BASE}/v1/strategy/map/user/info",
-                    json=mu_data,
-                    timeout=timeout,
-                ) as resp:
-                    if resp.status == 200:
-                        return (await resp.json()).get("data") or {}
-            except Exception as e:
-                logger.warning(f"[explore] map/user/info 失败: {e}")
-            return {}
+            res = await post_myl_api(
+                session,
+                f"{MYL_API_BASE}/v1/strategy/map/user/info",
+                base_params,
+                tag="explore/user_info",
+                ok_codes=None,
+            )
+            return (res or {}).get("data") or {}
 
         # stage 列表 / 三个 world / 用户数据互不依赖, 并发请求(串行是 7 个请求逐个等)
         stages, dqy, dqzj, wxj, info = await asyncio.gather(

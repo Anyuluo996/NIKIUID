@@ -17,13 +17,11 @@ import asyncio
 from typing import Any
 from collections import defaultdict
 
-import aiohttp
-
 from gsuid_core.logger import logger
 
 from ..utils import get_api_session
+from .myl_api import post_myl_api
 from ..constants import CLIENT_ID, MYL_API_BASE
-from ..auth.passport import myl_sign_params
 from .explore_service import fetch_explore_res_max
 from .draw_num_service import decompress_snappy_payload
 
@@ -311,56 +309,61 @@ async def _fetch_static_points(cid: int) -> dict | None:
     """拉点位四件套(全部免登录), 只保留统计相关 catalog 的字段。"""
     try:
         session = get_api_session()
-        timeout = aiohttp.ClientTimeout(total=60)
 
         async def _stage() -> dict:
-            data = myl_sign_params({"client_id": cid})
-            async with session.post(
+            # 失败必须抛错让整体失败回退旧缓存, 静默吞掉会让残缺数据污染 6h 缓存
+            res = await post_myl_api(
+                session,
                 f"{MYL_API_BASE}/v1/strategy/map/stage/spawner/list",
-                json=data,
-                timeout=timeout,
-            ) as resp:
-                # 非 200 必须抛错让整体失败回退旧缓存, 静默吞掉会让残缺数据污染 6h 缓存
-                if resp.status != 200:
-                    raise RuntimeError(f"stage/spawner/list HTTP {resp.status}")
-                raw = await resp.read()
-                return json.loads(decompress_snappy_payload(raw).decode("utf-8")).get("stages") or {}
+                {"client_id": cid},
+                tag="explore_stats/stage",
+                timeout=60,
+                decode=lambda raw: json.loads(decompress_snappy_payload(raw).decode("utf-8")),
+                ok_codes=None,
+            )
+            if res is None:
+                raise RuntimeError("stage/spawner/list 拉取失败")
+            return res.get("stages") or {}
 
         async def _partitions() -> dict[str, set[str]]:
-            data = myl_sign_params({"client_id": cid})
-            async with session.post(
+            res = await post_myl_api(
+                session,
                 f"{MYL_API_BASE}/v1/strategy/map/world/config/list",
-                json=data,
-                timeout=timeout,
-            ) as resp:
-                if resp.status != 200:
-                    raise RuntimeError(f"world/config/list HTTP {resp.status}")
-                return _parse_dir_config((await resp.json(content_type=None)).get("data") or {})
+                {"client_id": cid},
+                tag="explore_stats/world_config",
+                timeout=60,
+                ok_codes=None,
+            )
+            if res is None:
+                raise RuntimeError("world/config/list 拉取失败")
+            return _parse_dir_config(res.get("data") or {})
 
         async def _world(world: str) -> tuple[str, list[dict], dict[str, dict]]:
             # catalog_type_id 服务端是坏的, 必须传 [] 拿全量后客户端过滤
-            data = myl_sign_params({"client_id": cid, "world_id": world, "catalog_type_id": []})
-            async with session.post(
+            res = await post_myl_api(
+                session,
                 f"{MYL_API_BASE}/v1/strategy/map/spawner/list",
-                json=data,
-                timeout=timeout,
-            ) as resp:
-                if resp.status != 200:
-                    raise RuntimeError(f"spawner/list({world}) HTTP {resp.status}")
-                raw = await resp.read()
-                entries = json.loads(decompress_snappy_payload(raw).decode("utf-8")).get("list") or []
-                trimmed = []
-                for e in entries:
-                    if str(e.get("catalog")) in CATALOG_STR_IDS:
-                        trimmed.append(
-                            {
-                                "id": e.get("id"),
-                                "catalog": e.get("catalog"),
-                                "tag": e.get("tag"),
-                                "stage_id": e.get("stage_id"),
-                            }
-                        )
-                return world, trimmed, _collect_stage_templates(entries)
+                {"client_id": cid, "world_id": world, "catalog_type_id": []},
+                tag=f"explore_stats/spawner/{world}",
+                timeout=60,
+                decode=lambda raw: json.loads(decompress_snappy_payload(raw).decode("utf-8")),
+                ok_codes=None,
+            )
+            if res is None:
+                raise RuntimeError(f"spawner/list({world}) 拉取失败")
+            entries = res.get("list") or []
+            trimmed = []
+            for e in entries:
+                if str(e.get("catalog")) in CATALOG_STR_IDS:
+                    trimmed.append(
+                        {
+                            "id": e.get("id"),
+                            "catalog": e.get("catalog"),
+                            "tag": e.get("tag"),
+                            "stage_id": e.get("stage_id"),
+                        }
+                    )
+            return world, trimmed, _collect_stage_templates(entries)
 
         stage, partitions, *world_results = await asyncio.gather(
             _stage(), _partitions(), *(_world(w) for w in WORLD_IDS)
@@ -403,17 +406,14 @@ async def get_static_points(client_id: int | None = None) -> dict | None:
 async def _fetch_user_info(token: str, openid: str, cid: int) -> dict | None:
     """map/user/info(需登录); token 失效返回明文 1801, 一律视为失败。"""
     try:
-        data = myl_sign_params({"client_id": cid, "token": token, "openid": openid})
-        async with get_api_session().post(
+        payload = await post_myl_api(
+            get_api_session(),
             f"{MYL_API_BASE}/v1/strategy/map/user/info",
-            json=data,
-            timeout=aiohttp.ClientTimeout(total=30),
-        ) as resp:
-            if resp.status != 200:
-                return None
-            payload = await resp.json(content_type=None)
-        if payload.get("code") != 0:
-            logger.warning(f"[explore_stats] map/user/info code={payload.get('code')}")
+            {"client_id": cid, "token": token, "openid": openid},
+            tag="explore_stats/user_info",
+            ok_codes=(0,),  # token 失效返回非 0 code, 严格判定
+        )
+        if payload is None:
             return None
         return payload.get("data") or {}
     except Exception as e:

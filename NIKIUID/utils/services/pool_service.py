@@ -23,13 +23,11 @@ import time
 from typing import Any
 from datetime import datetime, timezone, timedelta
 
-import aiohttp
-
 from gsuid_core.logger import logger
 
 from ..utils import get_api_session
+from .myl_api import post_myl_api
 from ..constants import CLIENT_ID, MYL_API_BASE
-from ..auth.passport import myl_sign_params
 
 SUIT_LIST_URL = f"{MYL_API_BASE}/v1/strategy/main/suit/list"
 
@@ -297,36 +295,12 @@ def format_history_text(schedule: dict[str, Any], count: int = 10) -> str:
 
 async def _fetch_suit_list() -> list[dict] | None:
     """拉取 suit/list(免登录)。失败返回 None。"""
-    params = myl_sign_params({"client_id": CLIENT_ID})
-    try:
-        async with get_api_session().post(
-            SUIT_LIST_URL,
-            json=params,
-            headers={"referer": "https://myl.nuanpaper.com/"},
-            timeout=aiohttp.ClientTimeout(total=20),
-        ) as resp:
-            if resp.status != 200:
-                logger.warning(f"[卡池] suit/list 返回状态 {resp.status}")
-                return None
-            raw = await resp.read()
-    except aiohttp.ClientError as e:
-        logger.warning(f"[卡池] suit/list 网络异常: {e}")
+    data = await post_myl_api(
+        get_api_session(), SUIT_LIST_URL, {"client_id": CLIENT_ID}, tag="卡池/suit_list", timeout=20
+    )
+    if data is None:
         return None
-    except Exception as e:
-        logger.exception(f"[卡池] suit/list 请求异常: {e}")
-        return None
-
-    try:
-        data = json.loads(raw.decode("utf-8"))
-    except Exception as e:
-        logger.warning(f"[卡池] suit/list 响应解析失败: {e}")
-        return None
-    code = data.get("code")
-    if code not in (0, None):
-        logger.warning(f"[卡池] suit/list code={code} info={data.get('info', '')}")
-        return None
-    payload = data.get("data") or {}
-    return payload.get("list") or []
+    return (data.get("data") or {}).get("list") or []
 
 
 # 进程内缓存的是「全量卡池」, 进行中/已结束按每次调用时的当前时刻重算,

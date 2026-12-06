@@ -23,6 +23,7 @@ import aiohttp
 from gsuid_core.logger import logger
 
 from ..utils import get_api_session
+from .myl_api import post_myl_api
 from ..constants import CLIENT_ID, MYL_API_BASE
 from ..auth.passport import myl_sign_params
 from .draw_num_service import decompress_snappy_payload
@@ -174,35 +175,16 @@ async def fetch_realtime_stamina(
         # 1. 触发游戏客户端上传最新数据(需要游戏在线)
         await _trigger_start_sync(session, token, openid, cid)
 
-        # 2. 拉取 note/book/info
-        url = f"{MYL_API_BASE}/v1/strategy/user/note/book/info"
-        payload = myl_sign_params(base_params.copy())
-        async with session.post(
-            url,
-            json=payload,
-            headers={"referer": "https://myl.nuanpaper.com/"},
-            timeout=aiohttp.ClientTimeout(total=15),
-        ) as resp:
-            if resp.status != 200:
-                logger.warning(f"[niki体力] note/book/info 返回状态 {resp.status}")
-                return None
-            raw = await resp.read()
-
-        # 解压 snappy
-        try:
-            decompressed = decompress_snappy_payload(raw)
-            data = json.loads(decompressed.decode("utf-8"))
-        except ImportError:
-            logger.error("[niki体力] snappy 未安装,请运行 pip install python-snappy")
-            return None
-        except Exception as e:
-            logger.error(f"[niki体力] 实时查询解压失败: {e}")
-            return None
-
-        # code 校验(token 过期会返回非 0 code)
-        code = data.get("code")
-        if code not in (0, None):
-            logger.warning(f"[niki体力] note/book/info code={code} info={data.get('info', '')}")
+        # 2. 拉取 note/book/info(token 过期返回非 0 code, 走 post_myl_api 的 code 校验)
+        data = await post_myl_api(
+            session,
+            f"{MYL_API_BASE}/v1/strategy/user/note/book/info",
+            base_params,
+            tag="niki体力/note_book",
+            timeout=15,
+            decode=lambda raw: json.loads(decompress_snappy_payload(raw).decode("utf-8")),
+        )
+        if data is None:
             return None
 
         igm = data.get("info_from_gm", {})

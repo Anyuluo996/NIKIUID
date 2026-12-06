@@ -75,7 +75,8 @@ class _Resp:
         return self._json
 
     async def read(self):
-        return self._raw
+        # post_myl_api 统一走 read(); 只有 json_data 的响应用它合成原始字节
+        return self._raw or json.dumps(self._json).encode()
 
     async def text(self):
         return self._raw.decode("utf-8")

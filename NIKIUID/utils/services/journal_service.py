@@ -10,8 +10,8 @@ import aiohttp
 from gsuid_core.logger import logger
 
 from ..utils import get_api_session
+from .myl_api import post_myl_api
 from ..constants import CLIENT_ID, MYL_API_BASE
-from ..auth.passport import myl_sign_params
 from .explore_service import fetch_resource_map, fetch_explore_res_max
 from .resonance_service import fetch_resonance_with_api
 
@@ -30,57 +30,27 @@ class JournalFetchError(Exception):
 async def _fetch_user_info(session: aiohttp.ClientSession, base_params: dict[str, Any]) -> dict[str, Any]:
     """用户信息(get), 失败返回空字典。"""
     api_url = f"{MYL_API_BASE}/v1/strategy/user/info/get"
-    api_data = myl_sign_params(base_params.copy())
-    try:
-        async with session.post(api_url, json=api_data, timeout=aiohttp.ClientTimeout(total=30)) as resp:
-            if resp.status != 200:
-                logger.error(f"用户信息API返回非200状态: {resp.status}")
-                return {}
-            result = await resp.json()
-            logger.debug(f"[niki] 用户信息 API 响应: {result}")
-            if result.get("code") == 0 and result.get("data"):
-                return result["data"]
-            error_code = result.get("code", -1)
-            error_info = result.get("info", "Unknown error")
-            logger.error(f"用户信息API返回错误: code={error_code}, info={error_info}")
-    except Exception as e:
-        logger.warning(f"获取用户信息API失败: {e}")
-    return {}
+    result = await post_myl_api(session, api_url, base_params, tag="用户信息")
+    if result is None:
+        return {}
+    data = result.get("data")
+    if not data:
+        logger.error(f"用户信息API返回错误: code={result.get('code')}, info={result.get('info', 'Unknown error')}")
+        return {}
+    return data
 
 
 async def _fetch_map_data(session: aiohttp.ClientSession, base_params: dict[str, Any]) -> dict[str, Any]:
     """地图用户数据 + 各类收集物总量(catalog), 失败的部分为空。"""
     map_data: dict[str, Any] = {}
-    try:
-        map_api_url = f"{MYL_API_BASE}/v1/strategy/map/user/info"
-        map_api_data = myl_sign_params(base_params.copy())
-        async with session.post(
-            map_api_url,
-            json=map_api_data,
-            timeout=aiohttp.ClientTimeout(total=30),
-        ) as resp:
-            if resp.status == 200:
-                map_result = await resp.json()
-                logger.debug(f"[niki] 地图 API 响应: {map_result}")
-                if map_result.get("code") == 0:
-                    map_data = map_result.get("data") or {}
-    except Exception as e:
-        logger.warning(f"获取地图API失败: {e}")
-
-    try:
-        catalog_api_url = f"{MYL_API_BASE}/v1/strategy/map/catalog/list"
-        catalog_api_data = myl_sign_params(base_params.copy())
-        async with session.post(
-            catalog_api_url,
-            json=catalog_api_data,
-            timeout=aiohttp.ClientTimeout(total=30),
-        ) as resp:
-            if resp.status == 200:
-                catalog_result = await resp.json()
-                if catalog_result.get("code") == 0:
-                    map_data["__catalog"] = catalog_result.get("data", {})
-    except Exception as e:
-        logger.warning(f"获取地图目录API失败: {e}")
+    map_result = await post_myl_api(session, f"{MYL_API_BASE}/v1/strategy/map/user/info", base_params, tag="地图")
+    if map_result:
+        map_data = map_result.get("data") or {}
+    catalog_result = await post_myl_api(
+        session, f"{MYL_API_BASE}/v1/strategy/map/catalog/list", base_params, tag="地图目录"
+    )
+    if catalog_result:
+        map_data["__catalog"] = catalog_result.get("data") or {}
     return map_data
 
 
