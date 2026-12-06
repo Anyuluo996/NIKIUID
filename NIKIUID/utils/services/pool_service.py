@@ -296,7 +296,12 @@ def format_history_text(schedule: dict[str, Any], count: int = 10) -> str:
 async def _fetch_suit_list() -> list[dict] | None:
     """拉取 suit/list(免登录)。失败返回 None。"""
     data = await post_myl_api(
-        get_api_session(), SUIT_LIST_URL, {"client_id": CLIENT_ID}, tag="卡池/suit_list", timeout=20
+        get_api_session(),
+        SUIT_LIST_URL,
+        {"client_id": CLIENT_ID},
+        tag="卡池/suit_list",
+        timeout=20,
+        headers={"referer": "https://myl.nuanpaper.com/"},
     )
     if data is None:
         return None

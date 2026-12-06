@@ -198,6 +198,13 @@ async def render_explore_card(
             for row in context["xixiya"]["rows"]:
                 row["icon"] = icon_map.get(row["icon_url"], "")
 
+        # 图标有回退(下载/转换失败保留远程 URL)时不入缓存: 键不含图标本地化结果,
+        # 缓存住缺图卡片会让补齐后的同键查询继续命中旧图; 本次照常出图但下次重试
+        if not all(v.startswith("file:") for v in icon_map.values()):
+            logger.warning("[niki探索] 部分图标未本地化, 本次渲染不入缓存")
+            html = NIKI_TEMPLATES.get_template(TEMPLATE_NAME).render(**context)
+            return await render_fn(html) if render_fn else None
+
         return await render_with_cache(
             _RENDER_CACHE,
             cache_key,

@@ -183,6 +183,7 @@ async def fetch_realtime_stamina(
             tag="niki体力/note_book",
             timeout=15,
             decode=lambda raw: json.loads(decompress_snappy_payload(raw).decode("utf-8")),
+            headers={"referer": "https://myl.nuanpaper.com/"},
         )
         if data is None:
             return None

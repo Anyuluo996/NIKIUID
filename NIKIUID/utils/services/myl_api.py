@@ -36,15 +36,18 @@ async def post_myl_api(
     timeout: float = 30.0,
     decode: DecodeFn | None = None,
     ok_codes: tuple[int | None, ...] | None = (0, None),
+    headers: dict[str, str] | None = None,
 ) -> dict | None:
     """签名 POST 一次 MYL 接口, 返回完整响应信封; 失败返回 None。
 
     ok_codes=None 跳过 code 校验(裸数据端点, 如 map 系列直接返回 {"stages": ...})。
+    headers 仅个别历史带 Referer 的端点需要(suit/list、note/book/info), 默认不带。
     """
     try:
         async with session.post(
             url,
             json=myl_sign_params(params.copy()),
+            headers=headers,
             timeout=aiohttp.ClientTimeout(total=timeout),
         ) as resp:
             if resp.status != 200:
